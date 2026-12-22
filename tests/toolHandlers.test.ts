@@ -13,11 +13,16 @@ vi.mock("../src/utils/messages.js", () => ({
     fetchMessages: vi.fn(),
 }));
 
-function createResponse({ ok = true, status = 200 }: { ok?: boolean; status?: number } = {}): Response {
-    return {
-        ok,
-        status,
-    } as Response;
+// What ntfy answers to a publish: the message it stored.
+const RECEIPT = JSON.stringify({ id: "xE73Iyuabi", time: 1, event: "message", topic: "default_topic" });
+
+function createResponse({
+    ok = true,
+    status = 200,
+    body = RECEIPT,
+    redirected = false,
+}: { ok?: boolean; status?: number; body?: string; redirected?: boolean } = {}): Response {
+    return { ok, status, redirected, text: () => Promise.resolve(body) } as Response;
 }
 
 function buildHandlers(
@@ -220,6 +225,99 @@ describe("createToolHandlers", () => {
 
     // #29: request building enforces the same action rules as the schema, so a
     // direct caller (not via the MCP SDK) can't send what the schema rejects.
+    describe("ntfy's confirmation (#69)", () => {
+        const notify = { title: "T", message: "m", priority: "default" as const };
+
+        it.each([
+            ["the ntfy web app or a login page", "<!doctype html><html></html>"],
+            ["an empty body", ""],
+            ["another JSON API", '{"ok":true}'],
+            ["another JSON API, cut short", '{"error":"login requ'],
+            ["an ntfy event that isn't a message", '{"id":"a","event":"open"}'],
+            ["a message without an id", '{"id":"","event":"message"}'],
+            ["JSON null", "null"],
+        ])("reports failure on a 200 with %s", async (_name, body) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ body }));
+
+            const result = await buildHandlers().handleNotifyTool(notify);
+
+            expect(result.isError).toBe(true);
+            expect(result.structuredContent).toEqual({
+                success: false,
+                error: "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy, so it was probably not published. Check that the server address (NTFY_URL, or url if you passed one) is an ntfy server.",
+            });
+        });
+
+        it("says so when a redirect is the reason", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse({ body: "<html></html>", redirected: true }));
+
+            const result = await buildHandlers().handleNotifyTool(notify);
+
+            expect(result.structuredContent.error).toBe(
+                "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy, so it was probably not published. The server redirected the request: set NTFY_URL to its final address, for example https:// instead of http://. If it redirects to a login page, ntfy must be reachable without that login."
+            );
+        });
+
+        it.each([
+            [404, "Failed to send ntfy notification. Status code: 404. "],
+            [401, "Authentication failed when sending notification. "],
+        ])("says so when a redirect ended in a %i, and only then", async (status, start) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers();
+            const redirected = String((await handleNotifyTool(notify)).structuredContent.error);
+            const direct = String((await handleNotifyTool(notify)).structuredContent.error);
+
+            expect(redirected.startsWith(start)).toBe(true);
+            expect(redirected).toContain("set NTFY_URL to its final address");
+            expect(direct).not.toContain("redirect");
+            // The token was dropped on the way, so asking for one would mislead.
+            expect(redirected).not.toContain("NTFY_TOKEN");
+        });
+
+        it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: ${status}`
+            );
+        });
+
+        it.each([
+            ["breaks", { text: () => Promise.reject(new TypeError("terminated")) }],
+            ["cuts the receipt short", { text: () => Promise.resolve(RECEIPT.slice(0, 20)) }],
+        ])("warns against sending again when the connection %s", async (_name, answer) => {
+            const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
+            mockFetch.mockResolvedValueOnce({ ...createResponse(), ...answer } as Response);
+
+            const result = await buildHandlers().handleNotifyTool(notify);
+
+            expect(result.isError).toBe(true);
+            expect(result.structuredContent.error).toBe(
+                "Failed to send ntfy notification: not confirmed. The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again."
+            );
+            errorSpy.mockRestore();
+        });
+
+        it("doesn't claim delivery when a redirected connection breaks", async () => {
+            const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
+            const text = () => Promise.reject(new TypeError("terminated"));
+            mockFetch.mockResolvedValueOnce({ ...createResponse({ redirected: true }), text } as Response);
+
+            const { error } = (await buildHandlers().handleNotifyTool(notify)).structuredContent;
+
+            expect(error).toContain("it may or may not have been delivered. Check with ntfy_me_fetch before sending it again. The server redirected the request:");
+            errorSpy.mockRestore();
+        });
+
+        it("reports success when a redirected request was published", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse({ redirected: true }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.success).toBe(true);
+        });
+    });
+
     describe("view actions (#29)", () => {
         const action = (url = "https://example.com/1") => ({ action: "view" as const, label: "Open", url });
 

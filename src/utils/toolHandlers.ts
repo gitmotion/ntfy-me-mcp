@@ -1,5 +1,6 @@
 import { type FetchToolInput } from "../schemas/fetchTool.schema.js";
 import { type NotifyToolInput } from "../schemas/notifyTool.schema.js";
+import { publishReceiptSchema } from "../schemas/publishReceipt.schema.js";
 import {
     toolHandlerConfigSchema,
     type ToolHandlerConfig,
@@ -13,7 +14,10 @@ import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
 import {
     NTFY_MESSAGE_SIZE_LIMIT,
+    NOT_NTFY_HINT,
     REDIRECT_NOT_FOLLOWED_HINT,
+    TOKEN_LOST_ON_REDIRECT_HINT,
+    describeRedirect,
     isSameOrigin,
     parseServerUrl,
     sanitizeErrorMessage,
@@ -39,6 +43,46 @@ function normalizeUrlForComparison(value: string): string {
 
 function isRedirect(status: number): boolean {
     return status >= 300 && status < 400;
+}
+
+const PROBABLY_DELIVERED =
+    "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
+
+/**
+ * Throws unless ntfy confirmed that it stored the message (#69). A 200 alone proves
+ * nothing: a login page answers it too, and so does the ntfy web app after a 301, 302
+ * or 303, because fetch then repeats the POST as a GET.
+ */
+async function assertPublished(response: Response): Promise<void> {
+    const notConfirmed = "Failed to send ntfy notification: not confirmed.";
+    let body: string;
+    try {
+        body = await response.text();
+    } catch (error) {
+        logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
+        throw new Error(
+            response.redirected
+                ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
+                : `${notConfirmed} ${PROBABLY_DELIVERED}`
+        );
+    }
+
+    let receipt: unknown;
+    try {
+        receipt = JSON.parse(body);
+    } catch {
+        // The start of a receipt, cut off on the way: ntfy did store the message.
+        if (body.startsWith('{"id":"')) {
+            throw new Error(`${notConfirmed} ${PROBABLY_DELIVERED}`);
+        }
+        // Otherwise not JSON, so not ntfy; reported below.
+    }
+    if (!publishReceiptSchema.safeParse(receipt).success) {
+        throw new Error(
+            `${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
+            (describeRedirect(response) || NOT_NTFY_HINT)
+        );
+    }
 }
 
 export function createToolHandlers(config: ToolHandlerConfig = {}) {
@@ -335,17 +379,22 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                         "Authentication failed when sending notification. " +
                         (withheldDefaultToken
                             ? WITHHELD_TOKEN_HINT
-                            : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
-                            "or set the NTFY_TOKEN environment variable.")
+                            : response.redirected
+                                ? TOKEN_LOST_ON_REDIRECT_HINT.trim()
+                                : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
+                                "or set the NTFY_TOKEN environment variable.")
                     );
                 }
 
                 throw new Error(
                     `Failed to send ntfy notification. Status code: ${response.status}` +
                     (emailRecipient ? describeEmailFailure(response.status) : "") +
-                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "")
+                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "") +
+                    (describeRedirect(response) && `.${describeRedirect(response)}`)
                 );
             }
+
+            await assertPublished(response);
 
             return {
                 content: [

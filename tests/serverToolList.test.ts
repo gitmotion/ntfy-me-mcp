@@ -290,7 +290,7 @@ describe("server tool list: email (#25)", () => {
         const received: Array<string | string[] | undefined> = [];
         const ntfy = createServer((request, response) => {
             received.push(request.headers["x-email"]);
-            response.end("{}");
+            response.end('{"id":"xE73Iyuabi","event":"message"}');
         });
         await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
         try {

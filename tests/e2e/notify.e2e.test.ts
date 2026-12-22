@@ -62,6 +62,9 @@ describe("ntfy_me against a real ntfy server", () => {
             attachment: { name: "chart.png", url: "https://example.com/chart_(1).png" },
             icon: "https://example.com/icon.png",
         });
+        // ntfy_me_fetch must return a message with a linked image too (#69).
+        const fetched = await callTool(session, "ntfy_me_fetch", {});
+        expect(fetched.structuredContent?.messageCount).toBe(2);
         const plain = messages.find(({ title }) => title === "No image");
         expect(plain?.message).toBe("the build failed");
         expect(plain?.attachment).toBeUndefined();
