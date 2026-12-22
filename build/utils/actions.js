@@ -1,4 +1,4 @@
-import { isSameLink } from "./attachments.js";
+import { continuesWith, isSameLink } from "./attachments.js";
 import { validateActionUrl } from "./validation.js";
 // URL regex pattern to find URLs in text
 const URL_PATTERN = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)/gi;
@@ -44,34 +44,21 @@ function readWholeUrl(text, start) {
     return text.slice(start, end);
 }
 /**
- * Whether the pattern stopped in the middle of a link, at a character it doesn't
- * know. In a markdown link only the closing mark ends it; elsewhere, so do spaces,
- * closing marks and sentence punctuation.
- */
-function wasCutShort(text, start, end) {
-    const before = text.slice(Math.max(0, start - 3), start);
-    const after = text.slice(end, end + 8);
-    if (before.endsWith('](<')) {
-        return !after.startsWith('>');
-    }
-    if (before.endsWith('](')) {
-        return !/^(?:[)\s]|$)/.test(after);
-    }
-    return !/^(?:[\s)\]>"'`”’»」]|$)/.test(after) && !/^[,;!*_…]+(?:\s|$)/.test(after);
-}
-/**
  * Whether a match is the attached image, so it needs no button (#27): the same link,
- * or its first part where the pattern stopped early. A button to that part would be
- * broken. "&amp" is what is left of an "&amp;" in markdown.
+ * or its first part, where the pattern stopped at a character it doesn't know and the
+ * message goes on with the rest of the link. A button to that part would be broken.
  */
 function isAttachedImage(text, match, attachedUrl) {
     const start = match.index;
-    const url = cleanUrl(match[0]);
-    if ([url, readWholeUrl(text, start)].some((link) => isSameLink(link, attachedUrl))) {
+    if ([cleanUrl(match[0]), readWholeUrl(text, start)].some((link) => isSameLink(link, attachedUrl))) {
         return true;
     }
-    const firstPart = URL.parse(url.replace(/&amp$/, ''))?.href;
-    return firstPart !== undefined && attachedUrl.startsWith(firstPart) && wasCutShort(text, start, start + match[0].length);
+    // "&amp" and "&#38" are what the pattern keeps of an escaped "&" in markdown.
+    const written = match[0].replace(/&(?:amp|#38)$/, '');
+    const firstPart = URL.parse(written)?.href;
+    return (firstPart !== undefined &&
+        attachedUrl.startsWith(firstPart) &&
+        continuesWith(text.slice(start + written.length), attachedUrl.slice(firstPart.length)));
 }
 /** An automatic button follows the same rules as one the agent asks for (#29). */
 function isAllowedLink(url) {

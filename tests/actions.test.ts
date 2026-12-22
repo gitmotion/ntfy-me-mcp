@@ -122,6 +122,11 @@ describe('processActions', () => {
         expect(processActions(text).map((action) => action.url)).toEqual([url]);
     });
 
+    it('keeps a cut-off link to another address than the attached image', () => {
+        const result = processActions('https://example.org/x,b.png', 'https://example.com/x,b.png');
+        expect(result.map(({ url }) => url)).toEqual(['https://example.org/x']);
+    });
+
     it('makes no button for a link with embedded credentials', () => {
         const text = 'https://alice:SECRET@example.com/a then https://example.com/b';
         expect(processActions(text).map(({ url }) => url)).toEqual(['https://example.com/b']);
@@ -189,6 +194,10 @@ describe('processActions', () => {
             '“https://example.com/a,b.png”',
             '「https://example.com/a,b.png」',
             'https://example.com/a,b.png…',
+            '![a]( <https://example.com/my cat.png> )',
+            '![a][1]\n\n[1]: <https://example.com/my cat.png>',
+            '![a]( https://example.com/a"b.png )',
+            '![a](https://example.com/i?a=1&#38;b=2)',
         ])('gets no button in %s', (text) => {
             const attachedUrl = detectImageUrl(text);
 
@@ -204,6 +213,14 @@ describe('processActions', () => {
             ['[page](<https://example.com/cat>) https://example.com/cat.png', 'https://example.com/cat'],
             ['**https://example.com/cat** https://example.com/cat.png', 'https://example.com/cat'],
             ['https://example.com https://example.com/cat.png', 'https://example.com'],
+            ['**https://example.com/cat**: failed https://example.com/cat.png', 'https://example.com/cat'],
+            ['| https://example.com/cat| ok | https://example.com/cat.png', 'https://example.com/cat'],
+            ['<b>https://example.com/cat</b> https://example.com/cat.png', 'https://example.com/cat'],
+            ['https://example.com/cat—failed https://example.com/cat.png', 'https://example.com/cat'],
+            ['„https://example.com/cat“ https://example.com/cat.png', 'https://example.com/cat'],
+            ['https://example.com/cat。截图 https://example.com/cat.png', 'https://example.com/cat'],
+            ['https://example.com/catを見て https://example.com/cat.png', 'https://example.com/cat'],
+            ['https://example.com/cat✅ https://example.com/cat.png', 'https://example.com/cat'],
         ])('leaves a link that only starts the same way: %s', (text, url) => {
             const result = processActions(text, 'https://example.com/cat.png');
             expect(result.map((action) => action.url)).toEqual([url]);

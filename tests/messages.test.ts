@@ -249,6 +249,16 @@ describe("fetchMessages", () => {
         expect(direct).not.toContain("redirect");
     });
 
+    it("says the token was dropped only when a redirect left the server (#70)", async () => {
+        const options = { url: "https://ntfy.example.com", topic: "alerts", token: "tk_a", followRedirects: true };
+        const answer = (url: string) => ({ ...createResponse({ ok: false, status: 401, redirected: true }), url }) as Response;
+        mockFetch.mockResolvedValueOnce(answer("https://final.example.com/alerts/json"));
+        await expect(fetchMessages(options)).rejects.toThrow("An access token isn't passed on to another address.");
+
+        mockFetch.mockResolvedValueOnce(answer("https://ntfy.example.com/x/alerts/json"));
+        await expect(fetchMessages(options)).rejects.toThrow(/requires an access token\.$/);
+    });
+
     it("skips invalid JSON lines and keeps valid messages", async () => {
         mockFetch.mockResolvedValueOnce(
             createResponse({

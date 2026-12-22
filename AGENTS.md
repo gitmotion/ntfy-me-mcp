@@ -13,7 +13,7 @@ Guidance for AI coding agents (Codex, Claude Code, GitHub Copilot, Cursor, …) 
 | `ntfy_me` | Publish a notification (title, message, priority, tags, markdown, view actions, click link, attachment, icon, email) | `POST {url}/{topic}` with headers |
 | `ntfy_me_fetch` | Poll cached messages, with optional filters | `GET {url}/{topic}/json?poll=1&since=…` with `X-*` filter headers |
 
-Configuration comes from env vars (`NTFY_TOPIC` required; `NTFY_URL` defaults to `https://ntfy.sh`; `NTFY_TOKEN` is optional; `NTFY_TOPICS_ALLOWLIST` is optional; `NTFY_EMAIL` is optional; `NTFY_EMAIL_DEFAULT` defaults to off and needs `NTFY_EMAIL`; `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` default to off), loaded with `dotenv` from a local `.env` when present.
+Configuration comes from env vars (`NTFY_TOPIC` required; `NTFY_URL` defaults to `https://ntfy.sh`; `NTFY_TOKEN` is optional; `NTFY_TOPICS_ALLOWLIST` is optional; `NTFY_EMAIL` is optional (`yes` needs `NTFY_TOKEN`); `NTFY_EMAIL_DEFAULT` defaults to off and needs `NTFY_EMAIL`; `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` default to off), loaded with `dotenv` from a local `.env` when present.
 
 ## Commands
 

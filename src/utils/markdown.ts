@@ -38,6 +38,18 @@ export function containsMarkdown(text: string): boolean {
 }
 
 /**
+ * Whether a line contains [text](url) or ![alt](url). Not a pattern, because
+ * /\[.+?\]\(.+?\)/ takes over a second on 4 KB of "[](" (#70).
+ */
+function hasMarkdownLink(text: string): boolean {
+  return text.split(/[\n\r\u2028\u2029]/).some((line) => {
+    const open = line.indexOf('[');
+    const middle = open < 0 ? -1 : line.indexOf('](', open + 2);
+    return middle >= 0 && line.lastIndexOf(')') > middle + 2;
+  });
+}
+
+/**
  * Simple test to check if a string has common markdown patterns
  * This is a fallback in case the parser-based approach fails to detect some patterns
  * 
@@ -58,14 +70,12 @@ export function hasCommonMarkdownPatterns(text: string): boolean {
     /^\s*>.+$/m,                    // Blockquotes: > quote
     /`[^`]+`/,                      // Inline code: `code`
     /```[\s\S]*?```/,               // Code blocks: ```code```
-    /\[.+?\]\(.+?\)/,               // Links: [text](url)
-    /!\[.+?\]\(.+?\)/,              // Images: ![alt](url)
     /\|.+\|.+\|/,                   // Tables: |col1|col2|
     /^-{3,}$/m,                     // Horizontal rules: ---
   ];
 
   // Check if any markdown pattern matches
-  return markdownPatterns.some(pattern => pattern.test(text));
+  return hasMarkdownLink(text) || markdownPatterns.some(pattern => pattern.test(text));
 }
 
 /**
@@ -76,8 +86,9 @@ export function hasCommonMarkdownPatterns(text: string): boolean {
  * @returns true if markdown is detected by either method, false otherwise
  */
 export function detectMarkdown(message: string): boolean {
-  // ntfy delivers a longer message as a text file, which no app renders. Some of the
-  // patterns are quadratic, so reading all of it could block the server (#70).
+  // By default ntfy delivers a longer message as a text file, which no app renders.
+  // Some of the patterns are quadratic, so reading all of it could block the server
+  // (#70). On a server with a higher limit, `markdown: true` covers the rest.
   const text = message.slice(0, NTFY_MESSAGE_SIZE_LIMIT);
 
   // First try the faster regex-based approach

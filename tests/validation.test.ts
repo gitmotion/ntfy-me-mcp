@@ -565,6 +565,10 @@ describe("parseEmailRecipient (#25)", () => {
         ["first.last@mail.example.co.uk", "first.last@mail.example.co.uk"],
         ["bob@münchen.de", "bob@münchen.de"],
         ["bob@例え.jp", "bob@例え.jp"],
+        ["bob@テスト・例.jp", "bob@テスト・例.jp"],
+        ["bob@paral·lel.cat", "bob@paral·lel.cat"],
+        ["bob@नमस्ते.भारत", "bob@नमस्ते.भारत"],
+        ["bob@mail_server.lan", "bob@mail_server.lan"],
         ["bob@xn--mnchen-3ya.de", "bob@xn--mnchen-3ya.de"],
         ["1", "yes"],
     ])("accepts %j", (value, expected) => {

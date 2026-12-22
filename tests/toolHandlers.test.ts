@@ -225,20 +225,6 @@ describe("createToolHandlers", () => {
 
     // #29: request building enforces the same action rules as the schema, so a
     // direct caller (not via the MCP SDK) can't send what the schema rejects.
-    it("sends without the email when NTFY_EMAIL=yes is on by default but there is no token (#70)", async () => {
-        mockFetch.mockResolvedValueOnce(createResponse());
-
-        const { handleNotifyTool } = buildHandlers({
-            getDefaultEmail: () => "yes",
-            getDefaultToken: () => "",
-            emailByDefault: true,
-        });
-        const result = await handleNotifyTool({ title: "T", message: "m", priority: "default" });
-
-        expect(result.isError).toBeUndefined();
-        expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Email");
-    });
-
     describe("ntfy's confirmation (#69)", () => {
         const notify = { title: "T", message: "m", priority: "default" as const };
 
@@ -288,6 +274,16 @@ describe("createToolHandlers", () => {
             expect(direct).not.toContain("redirect");
             // The token was dropped on the way, so asking for one would mislead.
             expect(redirected).not.toContain("NTFY_TOKEN");
+        });
+
+        it("says the token was dropped only when a redirect left the server (#70)", async () => {
+            const errorFor = async (url: string) => {
+                mockFetch.mockResolvedValueOnce({ ...createResponse({ ok: false, status: 401, redirected: true }), url });
+                return String((await buildHandlers().handleNotifyTool(notify)).structuredContent.error);
+            };
+
+            expect(await errorFor("https://final.example.com/t")).toContain("isn't passed on to another address");
+            expect(await errorFor("https://ntfy.sh/other")).toMatch(/set the NTFY_TOKEN environment variable\.$/);
         });
 
         it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
@@ -848,6 +844,20 @@ describe("createToolHandlers", () => {
 
                 expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
             });
+        });
+
+        it("sends without the email when NTFY_EMAIL=yes is on by default but there is no token (#70)", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({
+                getDefaultEmail: () => "yes",
+                getDefaultToken: () => "",
+                emailByDefault: true,
+            });
+            const result = await handleNotifyTool({ title: "T", message: "m", priority: "default" });
+
+            expect(result.isError).toBeUndefined();
+            expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Email");
         });
 
         // ntfy emails "yes" to the account that sends the request.

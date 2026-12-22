@@ -138,6 +138,7 @@ describe("detectImageUrl (#27)", () => {
         "![cat](http://[::1]/cat.png)",
         "![cat](http://[::ffff:127.0.0.1]/cat.png)",
         "![cat](http://localhost../cat.png)",
+        "![cat](http://[::ffff:0.0.0.0]/cat.png)",
         "![CI](https://example.com/actions/badge.SVG?branch=main)",
         "https://alice@example.com/cat.png",
         "https://example.com/logo.svg",

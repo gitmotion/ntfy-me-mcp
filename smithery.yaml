@@ -34,7 +34,7 @@ startCommand:
       email:
         type: string
         default: ""
-        description: Address notifications can also be emailed to, or "yes" for your ntfy account's verified address
+        description: Address notifications can also be emailed to, or "yes" for your ntfy account's verified address (needs token)
       emailDefault:
         type: boolean
         default: false

@@ -90,7 +90,8 @@ export function describeRedirect({ redirected, status }: { redirected: boolean; 
 
 /**
  * The advice for a 401 or 403. fetch drops the token when a redirect leaves the
- * server, so then asking for a token would mislead (#69).
+ * server, so then asking for a token would mislead (#69). A chain that leaves and
+ * comes back drops it too, but the response only shows where it ended.
  *
  * @param requestedUrl Where the request was sent, before any redirect
  * @param token The token it was sent with, if any
@@ -419,7 +420,8 @@ export function sanitizeErrorMessage(
 // (which `docker --env-file` keeps) and "a@b.c.", but mail servers refuse those,
 // and then nobody is told.
 const EMAIL_LOCAL_PART = String.raw`[^\s\p{C}.,;:<>()\[\]\\@"“”${"`"}]+`;
-const EMAIL_DOMAIN_PART = String.raw`[\p{L}\p{M}\p{N}-]+`;
+// Letters, digits and hyphens, plus the dots inside Catalan and Japanese names, and "_".
+const EMAIL_DOMAIN_PART = String.raw`[\p{L}\p{M}\p{N}_·・-]+`;
 const EMAIL_ADDRESS_PATTERN = new RegExp(
     `^(?!')${EMAIL_LOCAL_PART}(?:\\.${EMAIL_LOCAL_PART})*@${EMAIL_DOMAIN_PART}(?:\\.${EMAIL_DOMAIN_PART})*$`,
     "u"
