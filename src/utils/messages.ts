@@ -115,7 +115,9 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
       // Handle other errors
       throw new Error(
         `Failed to fetch ntfy messages. Status code: ${response.status}` +
-        (response.status >= 300 && response.status < 400 ? REDIRECT_NOT_FOLLOWED_HINT : '')
+        (!parsedOptions.followRedirects && response.status >= 300 && response.status < 400
+          ? REDIRECT_NOT_FOLLOWED_HINT
+          : '')
       );
     }
 

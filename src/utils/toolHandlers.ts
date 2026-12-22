@@ -24,7 +24,7 @@ import {
 const logger = Logger.getInstance();
 
 // Normalizes a URL for the "is this the configured server?" warning check
-// (case of scheme/host, default ports, trailing slashes). Never used for routing.
+// (case of scheme/host, default ports, trailing slashes).
 function normalizeUrlForComparison(value: string): string {
     try {
         return new URL(value.trim()).href.replace(/\/+$/, "");
@@ -56,7 +56,10 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         }
 
         if (allowUrlOverride) {
-            return parseServerUrl(url.trim());
+            const server = parseServerUrl(url.trim());
+
+            // The same server means NTFY_URL as configured, its path included.
+            return isSameOrigin(server, defaultUrl) ? defaultUrl : server;
         }
 
         logger.warn(
@@ -133,8 +136,12 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
      * per-call url must not reveal the operator's address to another server. A
      * call that asks for email and can't have it fails rather than silently
      * dropping it; one that only inherits NTFY_EMAIL_DEFAULT is sent without it.
+     *
+     * "yes" means the address of whichever account sends the request. So it only
+     * works with NTFY_TOKEN: with a per-call accessToken, the agent would pick the
+     * account, and with it the recipient.
      */
-    function resolveEmail(url: string, email?: boolean): string | undefined {
+    function resolveEmail(url: string, token?: string, email?: boolean): string | undefined {
         if (!(email ?? emailByDefault)) {
             return undefined;
         }
@@ -146,17 +153,22 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             );
         }
 
-        if (isSameOrigin(url, getDefaultUrl())) {
+        let unavailable: string;
+        if (!isSameOrigin(url, getDefaultUrl())) {
+            unavailable = "email is only available on the NTFY_URL server";
+        } else if (recipient === "yes" && token && token !== getDefaultToken()) {
+            unavailable = "NTFY_EMAIL=yes doesn't work with a per-call accessToken";
+        } else {
             return recipient;
         }
 
         if (email) {
             throw new Error(
-                "Invalid email configuration: email is only available on the NTFY_URL server. Nothing was sent; send again without email."
+                `Invalid email configuration: ${unavailable}. Nothing was sent; send again without email.`
             );
         }
 
-        logger.warn("Not emailing this notification: the request URL is not on the NTFY_URL server.");
+        logger.warn(`Not emailing this notification: ${unavailable}.`);
         return undefined;
     }
 
@@ -166,7 +178,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
      */
     function describeEmailFailure(status: number): string {
         if (isRedirect(status)) {
-            return ". The NTFY_URL server redirects, and NTFY_EMAIL is not passed on to another address. Set NTFY_URL to the final address, or send again with email: false.";
+            return ". The NTFY_URL server redirects, and NTFY_EMAIL is not passed on to another address. Set NTFY_URL to the final address.";
         }
         if (status === 400) {
             return ". This notification also asked for an email, which the ntfy server may not have enabled or may not allow for NTFY_EMAIL. Send again with email: false to skip the email.";
@@ -241,7 +253,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             }
 
             const onDefaultServer = isSameOrigin(url, getDefaultUrl());
-            const emailRecipient = resolveEmail(url, email);
+            const emailRecipient = resolveEmail(url, token, email);
             if (emailRecipient) {
                 headers["X-Email"] = encodeHeaderValue(emailRecipient);
             }
