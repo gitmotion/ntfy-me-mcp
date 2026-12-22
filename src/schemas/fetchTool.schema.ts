@@ -22,7 +22,7 @@ export const fetchToolInputSchema = z.object({
         .union([z.string(), z.number()])
         .optional()
         .describe(
-            "How far back to retrieve messages: timespan (e.g., '10m', '1h', '1d'), Unix timestamp in seconds, 'all' for all messages, or a message ID for what came after it (messages from the same second can be included again). Default: 10 minutes"
+            "How far back to retrieve messages: timespan (e.g., '10m', '1h', '1d'), Unix timestamp in seconds, 'all' for all messages, or a message ID for what came after it (messages from the same second can be included again, and an ID ntfy no longer has returns all messages). Default: 10 minutes"
         ),
     messageId: z.string().optional().describe("Find a specific message by its ID"),
     messageText: z

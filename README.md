@@ -760,7 +760,7 @@ AI assistants understand various ways to request message fetching:
       <td valign="top">No</td>
       <td valign="top">
         <i>Default: <code>"10m"</code></i><br/>
-        Options: a time span (<code>'10m'</code>, <code>'1h'</code>, <code>'1d'</code>, <code>'1w'</code>), a Unix timestamp in seconds, <code>'all'</code>, or a message ID for what came after that message. ntfy v2.31.0 and newer can then also repeat other messages from the same second, so skip the ones you have already seen<br/>
+        Options: a time span (<code>'10m'</code>, <code>'1h'</code>, <code>'1d'</code>, <code>'1w'</code>), a Unix timestamp in seconds, <code>'all'</code>, or a message ID for what came after that message. ntfy v2.31.0 and newer can then also repeat other messages from the same second, so skip the ones you have already seen. A message ID that ntfy no longer has returns all cached messages<br/>
         Example: <code>{ "since": "30m" }</code>
       </td>
     </tr>

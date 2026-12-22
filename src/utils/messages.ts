@@ -4,7 +4,7 @@ import {
   messageDataSchema,
   type MessageData,
 } from '../schemas/messageData.schema.js';
-import { ntfyEventSchema } from '../schemas/publishReceipt.schema.js';
+import { ntfyEventSchema, sinceRefusedSchema } from '../schemas/ntfyAnswer.schema.js';
 import {
   ntfyFetchOptionsSchema,
   type NtfyFetchOptions,
@@ -32,19 +32,28 @@ function parseLine(line: string): unknown {
 
 /**
  * ntfy's time spans stop at hours, and it answers 400 to "1d" (#71). So days and weeks
- * are sent as hours: "1d" as "24h", "1d12h" as "24h12h", which ntfy adds up.
+ * are sent as hours: "1d" as "+24h", "1d12h" as "+24h12h", which ntfy adds up. The
+ * plus keeps it from looking like a message id: any 12 letters and digits are one.
  */
 function toNtfySince(since: string | number): string {
   return String(since)
     .trim()
     .replace(/^(\d{1,5})([dw])((?:\d+[hms])*)$/i, (_, count: string, unit: string, rest: string) =>
-      `${Number(count) * (unit.toLowerCase() === 'd' ? 24 : 7 * 24)}h${rest}`
+      `+${Number(count) * (unit.toLowerCase() === 'd' ? 24 : 7 * 24)}h${rest.toLowerCase()}`
     );
 }
 
-// The only free text that can make ntfy answer a fetch with 400.
 const SINCE_HINT =
   ". Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all.";
+
+/** Whether ntfy refused the request because of `since`. */
+async function isSinceRefused(response: Response): Promise<boolean> {
+  if (response.status !== 400) {
+    return false;
+  }
+
+  return sinceRefusedSchema.safeParse(await response.json().catch(() => undefined)).success;
+}
 
 /**
  * Fetches cached messages from an ntfy server
@@ -148,7 +157,7 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
           ? REDIRECT_NOT_FOLLOWED_HINT
           : '') +
         (describeRedirect(response) && `.${describeRedirect(response)}`) +
-        (response.status === 400 ? SINCE_HINT : '')
+        ((await isSinceRefused(response)) ? SINCE_HINT : '')
       );
     }
 

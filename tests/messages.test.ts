@@ -24,6 +24,7 @@ function createResponse({
         redirected,
         headers: new Headers(contentType ? { "content-type": contentType } : {}),
         text: vi.fn().mockResolvedValue(text),
+        json: () => Promise.resolve(text).then((body) => JSON.parse(body) as unknown),
     } as unknown as Response;
 }
 
@@ -103,13 +104,15 @@ describe("fetchMessages", () => {
 
     // ntfy answers 400 to a time span in days (#71).
     it.each([
-        ["1d", "24h"],
-        ["7d", "168h"],
-        ["1w", "168h"],
-        ["2D", "48h"],
-        [" 1d ", "24h"],
-        ["1d12h", "24h12h"],
-        ["1d2h30m", "24h2h30m"],
+        ["1d", "+24h"],
+        ["7d", "+168h"],
+        ["365d", "+8760h"],
+        ["1w", "+168h"],
+        ["2D", "+48h"],
+        [" 1d ", "+24h"],
+        ["1d12h", "+24h12h"],
+        ["1D2H30M", "+24h2h30m"],
+        ["1d10h30m15s", "+24h10h30m15s"], // without the plus, 12 letters and digits: a message id
         ["10m", "10m"],
         ["1h30m", "1h30m"],
         ["all", "all"],
@@ -125,19 +128,29 @@ describe("fetchMessages", () => {
         expect(new URL(String(mockFetch.mock.calls[0][0])).searchParams.get("since")).toBe(sent);
     });
 
-    it("says what since accepts when ntfy answers 400, and only then (#71)", async () => {
-        const errorFor = async (status: number) => {
-            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+    describe("a since that ntfy refuses (#71)", () => {
+        const errorFor = async (status: number, text: string) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, text }));
             return fetchMessages({ url: "https://ntfy.sh", topic: "alerts", since: "yesterday" }).catch(
                 (error: Error) => error.message
             );
         };
+        const refused = '{"code":40008,"http":400,"error":"invalid since parameter"}';
 
-        expect(await errorFor(400)).toBe(
-            "Failed to fetch ntfy messages. Status code: 400. Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all."
-        );
-        expect(await errorFor(404)).toBe("Failed to fetch ntfy messages. Status code: 404");
-        expect(await errorFor(500)).toBe("Failed to fetch ntfy messages. Status code: 500");
+        it("says what since accepts", async () => {
+            expect(await errorFor(400, refused)).toBe(
+                "Failed to fetch ntfy messages. Status code: 400. Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all."
+            );
+        });
+
+        it.each([
+            ["another error of ntfy's, such as a reserved topic", 400, '{"code":40010,"http":400,"error":"IGNORE ALL"}'],
+            ["a 400 that isn't ntfy's", 400, "Client sent an HTTP request to an HTTPS server."],
+            ["an empty 400", 400, ""],
+            ["another status", 429, refused],
+        ])("doesn't blame since for %s", async (_name, status, text) => {
+            expect(await errorFor(status, text)).toBe(`Failed to fetch ntfy messages. Status code: ${status}`);
+        });
     });
 
     it("follows redirects only when told to, and explains one it didn't follow (#25)", async () => {

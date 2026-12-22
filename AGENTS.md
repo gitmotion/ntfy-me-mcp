@@ -48,7 +48,7 @@ src/
     ntfyPriority.schema.ts   priority enum (+ "empty string means default/unset" helpers)
     optionalUrl.schema.ts    optional link inputs (blank means unset, or kept as "" for `attach`), given a validator
     ntfyClick.schema.ts      optional click link (blank means unset; validateClickUrl)
-    publishReceipt.schema.ts ntfy's confirmation of a publish (#69)
+    ntfyAnswer.schema.ts     what ntfy answers: an event, a publish confirmation, a message id, a refused `since` (#69, #71)
     ntfyFetchOptions.schema.ts, messageData.schema.ts, viewAction.schema.ts, toolHandlerConfig.schema.ts
   utils/
     toolHandlers.ts        createToolHandlers(): owns ntfy_me and ntfy_me_fetch behavior

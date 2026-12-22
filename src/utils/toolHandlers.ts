@@ -1,6 +1,6 @@
 import { type FetchToolInput } from "../schemas/fetchTool.schema.js";
 import { type NotifyToolInput } from "../schemas/notifyTool.schema.js";
-import { NTFY_MESSAGE_ID_PATTERN, publishReceiptSchema } from "../schemas/publishReceipt.schema.js";
+import { NTFY_MESSAGE_ID_PATTERN, publishReceiptSchema } from "../schemas/ntfyAnswer.schema.js";
 import {
     toolHandlerConfigSchema,
     type ToolHandlerConfig,

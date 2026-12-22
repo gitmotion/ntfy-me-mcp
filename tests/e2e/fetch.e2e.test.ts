@@ -96,7 +96,7 @@ describe("ntfy_me_fetch against a real ntfy server", () => {
         expect(fetchedMessages(result).filter((message) => message !== "just before")).toEqual(["just after", "later"]);
     });
 
-    it.each(["1d", "1w", "1d2h"])("accepts since=%s, which ntfy itself doesn't (#71)", async (since) => {
+    it.each(["1d", "1w", "1d2h", "1d10h30m15s"])("accepts since=%s, which ntfy itself doesn't (#71)", async (since) => {
         session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });
 
         const result = await callTool(session, "ntfy_me_fetch", { since });
@@ -112,6 +112,14 @@ describe("ntfy_me_fetch against a real ntfy server", () => {
 
         expect(result.isError).toBe(true);
         expect(result.content[0].text).toContain("Status code: 400. Check since: it takes a time span such as 10m");
+    });
+
+    it("doesn't blame since for another 400, such as a topic name ntfy keeps for itself (#71)", async () => {
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: "account" });
+
+        const result = await callTool(session, "ntfy_me_fetch", {});
+
+        expect(result.content[0].text).toBe("Failed to fetch ntfy messages. Status code: 400");
     });
 
     // The steps of skills/ntfy-me-ask.

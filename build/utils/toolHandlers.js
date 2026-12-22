@@ -1,4 +1,4 @@
-import { NTFY_MESSAGE_ID_PATTERN, publishReceiptSchema } from "../schemas/publishReceipt.schema.js";
+import { NTFY_MESSAGE_ID_PATTERN, publishReceiptSchema } from "../schemas/ntfyAnswer.schema.js";
 import { toolHandlerConfigSchema, } from "../schemas/toolHandlerConfig.schema.js";
 import { describeError, Logger } from "./logger.js";
 import { encodeHeaderValue } from "./headers.js";
