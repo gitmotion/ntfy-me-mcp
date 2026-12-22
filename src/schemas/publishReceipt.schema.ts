@@ -1,11 +1,15 @@
 import { z } from "zod";
 
 /**
- * ntfy's confirmation of a published message: the message it stored (#69).
- * Anything else answering 200, such as a login page or the ntfy web app after a
- * redirect turned the POST into a GET, means nothing was published.
+ * What every line of an ntfy answer has. Only for telling ntfy from something else
+ * that answers 200, such as a login page (#69); messageDataSchema checks the rest.
  */
-export const publishReceiptSchema = z.object({
+export const ntfyEventSchema = z.object({
     id: z.string().min(1),
+    event: z.string(),
+});
+
+/** ntfy's confirmation of a published message: the message it stored (#69). */
+export const publishReceiptSchema = ntfyEventSchema.extend({
     event: z.literal("message"),
 });

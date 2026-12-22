@@ -77,7 +77,7 @@ The user decides the server and topic. `topic` and `url` are only offered when t
 Read the error, and don't retry in a loop.
 
 - **Authentication failed**: `NTFY_TOKEN` is missing, wrong, or has no access to this topic. Tell the user, and don't ask them to paste a token in the chat. If you passed a `url`, the configured token isn't sent there.
-- **Not confirmed**, or **not an answer from ntfy**: `NTFY_URL` redirects or isn't an ntfy server. Tell the user what the error says. Sending again won't help.
+- **Not confirmed**: do what the error says. If the connection broke, it was probably delivered, so don't send it twice. Otherwise the server address is wrong or redirects: tell the user, because sending again won't help.
 - **The error mentions the email**: send it again with `email` set to `false`, and tell the user the email didn't go out.
 - **Could not connect**: the server is unreachable. Try once more later, then tell the user in the chat.
 - **The request to the server failed after connecting**: it may have been delivered. Don't send it twice.

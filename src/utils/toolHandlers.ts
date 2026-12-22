@@ -14,6 +14,8 @@ import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
 import {
     NTFY_MESSAGE_SIZE_LIMIT,
+    NOT_NTFY_HINT,
+    REDIRECT_FOLLOWED_HINT,
     REDIRECT_NOT_FOLLOWED_HINT,
     isSameOrigin,
     parseServerUrl,
@@ -42,12 +44,34 @@ function isRedirect(status: number): boolean {
     return status >= 300 && status < 400;
 }
 
-/** Whether the answer to a publish is ntfy's confirmation that it stored the message (#69). */
-function isPublishConfirmed(body: string): boolean {
+/**
+ * Throws unless ntfy confirmed that it stored the message (#69). A 200 alone proves
+ * nothing: a login page answers it too, and so does the ntfy web app after a 301, 302
+ * or 303, because fetch then repeats the POST as a GET.
+ */
+async function assertPublished(response: Response): Promise<void> {
+    const notConfirmed = "Failed to send ntfy notification: not confirmed.";
+    let body: string;
     try {
-        return publishReceiptSchema.safeParse(JSON.parse(body)).success;
+        body = await response.text();
+    } catch (error) {
+        logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
+        throw new Error(
+            `${notConfirmed} The connection broke before ntfy's answer arrived, so it was probably delivered. Don't send it again without checking.`
+        );
+    }
+
+    let receipt: unknown;
+    try {
+        receipt = JSON.parse(body);
     } catch {
-        return false;
+        // not JSON, so not ntfy; reported below
+    }
+    if (!publishReceiptSchema.safeParse(receipt).success) {
+        throw new Error(
+            `${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
+            (response.redirected ? REDIRECT_FOLLOWED_HINT : NOT_NTFY_HINT)
+        );
     }
 }
 
@@ -346,27 +370,21 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                         (withheldDefaultToken
                             ? WITHHELD_TOKEN_HINT
                             : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
-                            "or set the NTFY_TOKEN environment variable.")
+                            "or set the NTFY_TOKEN environment variable.") +
+                        // fetch drops the token when a redirect leaves the origin.
+                        (response.redirected ? REDIRECT_FOLLOWED_HINT : "")
                     );
                 }
 
                 throw new Error(
                     `Failed to send ntfy notification. Status code: ${response.status}` +
                     (emailRecipient ? describeEmailFailure(response.status) : "") +
-                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "")
+                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "") +
+                    (response.redirected ? `.${REDIRECT_FOLLOWED_HINT}` : "")
                 );
             }
 
-            if (!isPublishConfirmed(await response.text())) {
-                // After a 301, 302 or 303, fetch repeats the POST as a GET, and ntfy
-                // answers that with its web app and a 200.
-                throw new Error(
-                    "Failed to send ntfy notification: not confirmed. " +
-                    (response.redirected
-                        ? "The server redirected the request, so it was probably not published. Set NTFY_URL to the server's final address, for example https:// instead of http://."
-                        : "The answer didn't come from ntfy, so it was probably not published. Check that the server address (NTFY_URL) is an ntfy server.")
-                );
-            }
+            await assertPublished(response);
 
             return {
                 content: [

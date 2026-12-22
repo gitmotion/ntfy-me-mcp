@@ -121,7 +121,7 @@ describe("an NTFY_URL that redirects to a real ntfy server (#69)", () => {
         expect(await pollTopic(ntfyUrl, topic)).toHaveLength(published ? 1 : 0);
         expect(!result.isError).toBe(published);
         if (!published) {
-            expect(result.content[0].text).toContain("Set NTFY_URL to the server's final address");
+            expect(result.content[0].text).toContain("set NTFY_URL to its final address");
         }
         expect(fetched.isError).toBeFalsy();
     });

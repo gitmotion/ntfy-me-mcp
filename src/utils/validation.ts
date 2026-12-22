@@ -76,6 +76,14 @@ export function parseServerUrl(url: string): string {
 export const REDIRECT_NOT_FOLLOWED_HINT =
     ". The server redirects, which isn't followed for a per-call url. Use the server's final address.";
 
+/** Added to an error when a redirect was followed and led to it (#69). */
+export const REDIRECT_FOLLOWED_HINT =
+    " The server redirected the request: set NTFY_URL to its final address, for example https:// instead of http://. If it redirects to a login page, ntfy must be reachable without that login.";
+
+/** Added to an error when the answer didn't come from ntfy (#69). */
+export const NOT_NTFY_HINT =
+    " Check that the server address (NTFY_URL, or url if you passed one) is an ntfy server.";
+
 /** ntfy shows at most this many action buttons per notification (#29). */
 export const NTFY_MAX_ACTIONS = 3;
 

@@ -9,14 +9,17 @@ function createResponse({
     ok = true,
     status = 200,
     text = "",
+    redirected = false,
 }: {
     ok?: boolean;
     status?: number;
     text?: string;
+    redirected?: boolean;
 } = {}): Response {
     return {
         ok,
         status,
+        redirected,
         text: vi.fn().mockResolvedValue(text),
     } as unknown as Response;
 }
@@ -175,7 +178,16 @@ describe("fetchMessages", () => {
         ).resolves.toBeNull();
     });
 
-    it.each(["<!doctype html>\n<html></html>", "Service unavailable"])(
+    it.each([
+        "<!doctype html>\n<html></html>",
+        "Service unavailable",
+        '{"ok":true}',
+        '{"error":"login required"}',
+        "[]",
+        "null",
+        "<html>\n42\n{}\n</html>",
+        '{"id":"","event":"message"}',
+    ])(
         "fails on an answer that isn't from ntfy, instead of reporting an empty topic: %j (#69)",
         async (text) => {
             mockFetch.mockResolvedValueOnce(createResponse({ text }));
@@ -185,6 +197,28 @@ describe("fetchMessages", () => {
             );
         }
     );
+
+    it("treats an answer with only blank lines as an empty topic", async () => {
+        mockFetch.mockResolvedValueOnce(createResponse({ text: " \n\n" }));
+
+        await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts" })).resolves.toEqual({});
+    });
+
+    it.each([
+        [{ text: "<html></html>" }, "Failed to fetch ntfy messages: not an answer from ntfy. "],
+        [{ ok: false, status: 404 }, "Failed to fetch ntfy messages. Status code: 404. "],
+        [{ ok: false, status: 401 }, "Authentication failed when fetching messages. "],
+    ])("names the redirect as the reason when there was one: %j (#69)", async (answer, start) => {
+        const options = { url: "https://ntfy.sh", topic: "alerts", followRedirects: true };
+        mockFetch.mockResolvedValueOnce(createResponse({ ...answer, redirected: true }));
+        const redirected = await fetchMessages(options).catch((error: Error) => error.message);
+        mockFetch.mockResolvedValueOnce(createResponse(answer));
+        const direct = await fetchMessages(options).catch((error: Error) => error.message);
+
+        expect(String(redirected).startsWith(start)).toBe(true);
+        expect(redirected).toContain("set NTFY_URL to its final address");
+        expect(direct).not.toContain("redirected");
+    });
 
     it("skips invalid JSON lines and keeps valid messages", async () => {
         mockFetch.mockResolvedValueOnce(

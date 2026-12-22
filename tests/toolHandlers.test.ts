@@ -243,7 +243,7 @@ describe("createToolHandlers", () => {
             expect(result.isError).toBe(true);
             expect(result.structuredContent).toEqual({
                 success: false,
-                error: "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy, so it was probably not published. Check that the server address (NTFY_URL) is an ntfy server.",
+                error: "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy, so it was probably not published. Check that the server address (NTFY_URL, or url if you passed one) is an ntfy server.",
             });
         });
 
@@ -253,8 +253,38 @@ describe("createToolHandlers", () => {
             const result = await buildHandlers().handleNotifyTool(notify);
 
             expect(result.structuredContent.error).toBe(
-                "Failed to send ntfy notification: not confirmed. The server redirected the request, so it was probably not published. Set NTFY_URL to the server's final address, for example https:// instead of http://."
+                "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy, so it was probably not published. The server redirected the request: set NTFY_URL to its final address, for example https:// instead of http://. If it redirects to a login page, ntfy must be reachable without that login."
             );
+        });
+
+        it.each([
+            [404, "Failed to send ntfy notification. Status code: 404. "],
+            [401, "Authentication failed when sending notification. "],
+        ])("says so when a redirect ended in a %i, and only then", async (status, start) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers();
+            const redirected = String((await handleNotifyTool(notify)).structuredContent.error);
+            const direct = String((await handleNotifyTool(notify)).structuredContent.error);
+
+            expect(redirected.startsWith(start)).toBe(true);
+            expect(redirected).toContain("set NTFY_URL to its final address");
+            expect(direct).not.toContain("redirect");
+        });
+
+        it("warns against sending again when the connection breaks before the confirmation", async () => {
+            const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
+            const broken = { ...createResponse(), text: () => Promise.reject(new TypeError("terminated")) } as Response;
+            mockFetch.mockResolvedValueOnce(broken);
+
+            const result = await buildHandlers().handleNotifyTool(notify);
+
+            expect(result.isError).toBe(true);
+            expect(result.structuredContent.error).toBe(
+                "Failed to send ntfy notification: not confirmed. The connection broke before ntfy's answer arrived, so it was probably delivered. Don't send it again without checking."
+            );
+            errorSpy.mockRestore();
         });
 
         it("reports success when a redirected request was published", async () => {

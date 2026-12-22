@@ -4,11 +4,14 @@ import {
   messageDataSchema,
   type MessageData,
 } from '../schemas/messageData.schema.js';
+import { ntfyEventSchema } from '../schemas/publishReceipt.schema.js';
 import {
   ntfyFetchOptionsSchema,
   type NtfyFetchOptions,
 } from '../schemas/ntfyFetchOptions.schema.js';
 import {
+  NOT_NTFY_HINT,
+  REDIRECT_FOLLOWED_HINT,
   REDIRECT_NOT_FOLLOWED_HINT,
   validateAccessToken,
   validateNtfyTopic,
@@ -17,12 +20,12 @@ import {
 
 const logger = Logger.getInstance();
 
-function isJson(text: string): boolean {
+/** The parsed line, or undefined if it isn't JSON. */
+function parseLine(line: string): unknown {
   try {
-    JSON.parse(text);
-    return true;
+    return JSON.parse(line);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -117,7 +120,8 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
       if (response.status === 401 || response.status === 403) {
         throw new Error(
           'Authentication failed when fetching messages. ' +
-          `This ntfy topic requires an access token.`
+          `This ntfy topic requires an access token.` +
+          (response.redirected ? REDIRECT_FOLLOWED_HINT : '')
         );
       }
 
@@ -126,7 +130,8 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
         `Failed to fetch ntfy messages. Status code: ${response.status}` +
         (!parsedOptions.followRedirects && response.status >= 300 && response.status < 400
           ? REDIRECT_NOT_FOLLOWED_HINT
-          : '')
+          : '') +
+        (response.redirected ? `.${REDIRECT_FOLLOWED_HINT}` : '')
       );
     }
 
@@ -135,22 +140,22 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
     if (!rawResponse) return null;
 
     // Process the response as line-delimited JSON
-    const lines = rawResponse.split('\n').filter((line: string) => line.trim().length > 0);
+    const lines = rawResponse
+      .split('\n')
+      .filter((line: string) => line.trim().length > 0)
+      .map(parseLine);
 
-    // A web page, e.g. a login page or the wrong server, is not an empty topic (#69).
-    if (lines.length > 0 && !lines.some(isJson)) {
+    // A login page or another server's answer is not an empty topic (#69).
+    if (lines.length > 0 && !lines.some((line) => ntfyEventSchema.safeParse(line).success)) {
       throw new Error(
-        "Failed to fetch ntfy messages: not an answer from ntfy. Check that the server address (NTFY_URL) is an ntfy server."
+        'Failed to fetch ntfy messages: not an answer from ntfy.' +
+        (response.redirected ? REDIRECT_FOLLOWED_HINT : NOT_NTFY_HINT)
       );
     }
 
     const messageData: MessageData[] = lines
-      .map((line: string) => {
-        let parsedLine: unknown;
-
-        try {
-          parsedLine = JSON.parse(line); // Parse each line as JSON
-        } catch {
+      .map((parsedLine) => {
+        if (parsedLine === undefined) {
           logger.warn('Skipping invalid JSON line returned by ntfy server.');
           return null; // Skip invalid JSON lines
         }
