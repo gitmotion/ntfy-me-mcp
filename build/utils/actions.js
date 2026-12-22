@@ -8,15 +8,21 @@ import { NTFY_MAX_ACTIONS, validateActionUrl } from "./validation.js";
 function getsButton(url) {
     try {
         validateActionUrl(url);
-        return new URL(url).hostname.includes('.');
     }
     catch {
         return false;
     }
+    // As written, because a URL parser reads "http://123" as 0.0.0.123.
+    const host = /^https?:\/\/([^/?#:]+)/i.exec(url)?.[1].replace(/\.$/, '') ?? '';
+    return host.includes('.') && !/\.localhost$/i.test(host);
 }
-/** The site's name, as people write it: "github" or "münchen.de". */
+/** The site's name for the label: "github" or "münchen.de". */
 function describeSite(url) {
-    return domainToUnicode(new URL(url).hostname)
+    const { hostname } = new URL(url);
+    const name = domainToUnicode(hostname);
+    // Letters of another alphabet stay encoded: "аpple.com" with a Cyrillic "а" must not pass for Apple.
+    const isLatin = /^[\p{ASCII}ßæøœłđþð]*$/u.test(name.normalize('NFD').replace(/\p{M}/gu, ''));
+    return (isLatin ? name : hostname)
         .replace(/^www\./, '')
         .replace(/\.(com|org|net|io|dev)$/, '');
 }

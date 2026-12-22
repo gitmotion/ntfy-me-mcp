@@ -18,6 +18,14 @@ function toAttachableUrl(url) {
         return undefined;
     }
 }
+/** How often each link stands in the texts, in the order they come. */
+function countLinks(texts) {
+    const counts = new Map();
+    for (const link of texts.flatMap((text) => [...readLinks(text)])) {
+        counts.set(link, (counts.get(link) ?? 0) + 1);
+    }
+    return counts;
+}
 /**
  * Finds the image in a message to attach to the notification (#27): the first
  * markdown image, else the first link whose path ends in .png, .jpg, .jpeg, .gif or
@@ -36,9 +44,9 @@ export function detectImageUrl(text) {
         }
     }
     const code = tokens.filter(({ type }) => ["code_inline", "code_block", "fence"].includes(type));
-    const linksInCode = new Set(code.flatMap(({ content }) => [...readLinks(content)]));
-    for (const link of readLinks(text)) {
-        const url = linksInCode.has(link) ? undefined : toAttachableUrl(link);
+    const linksInCode = countLinks(code.map(({ content }) => content));
+    for (const [link, count] of countLinks([text])) {
+        const url = count > (linksInCode.get(link) ?? 0) ? toAttachableUrl(link) : undefined;
         if (url && IMAGE_PATH_PATTERN.test(url.pathname)) {
             return url.href;
         }

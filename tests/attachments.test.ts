@@ -115,7 +115,21 @@ describe("detectImageUrl (#27)", () => {
         ['{"img":"https://example.com/a.png","ok":true}', "https://example.com/a.png"],
         ["见 https://example.com/a.png。", "https://example.com/a.png"],
         ["https://example.com/_static/__shot__.png", "https://example.com/_static/__shot__.png"],
+        ["**Chart: https://example.com/a.png**", "https://example.com/a.png"],
+        ["See https://example.com/a,b.png, then rerun", "https://example.com/a,b.png"],
+        ["Loading https://example.com/a,b.png...", "https://example.com/a,b.png"],
     ])("finds the whole image link in %s (#78)", (text, url) => {
+        expect(detectImageUrl(text)).toBe(url);
+    });
+
+    it.each([
+        ["Ran `curl https://example.com/a.png`. Result: https://example.com/a.png", "https://example.com/a.png"],
+        ["https://example.com/a.png from `curl https://example.com/a.png`", "https://example.com/a.png"],
+        ["[`https://example.com/a.png`](https://example.com/a.png)", "https://example.com/a.png"],
+        ["https://example.com/1.png https://example.com/2.png `https://example.com/1.png`", "https://example.com/1.png"],
+        ["`https://example.com/1.png` https://example.com/2.png", "https://example.com/2.png"],
+        ["`https://example.com/1.png` `https://example.com/1.png`", undefined],
+    ])("attaches an image that also stands outside code: %s (#78)", (text, url) => {
         expect(detectImageUrl(text)).toBe(url);
     });
 
