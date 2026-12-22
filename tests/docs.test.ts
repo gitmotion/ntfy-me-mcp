@@ -8,11 +8,14 @@ const source = readdirSync(new URL("src/", root), { recursive: true, encoding: "
     .filter((path) => path.endsWith(".ts"))
     .map((path) => read(`src/${path}`))
     .join("\n");
-const envVars = [...new Set([...source.matchAll(/process\.env(?:\.|\[["'])(NTFY_[A-Z_]+)/g)].map(([, name]) => name))];
+const envReads = [...source.matchAll(/process\.env(?:\.|\[["'])(NTFY_[A-Z_]+)/g)].map(([, name]) => name);
+const envVars = [...new Set(envReads)];
 
 describe("docs stay in step with the code (#61)", () => {
     it("finds the env vars the server reads", () => {
         expect(envVars).toEqual(expect.arrayContaining(["NTFY_TOPIC", "NTFY_URL", "NTFY_TOKEN"]));
+        // A read in another form, such as destructuring, would go unnoticed.
+        expect(source.match(/process\.env\b/g)).toHaveLength(envReads.length);
     });
 
     it.each([
@@ -26,7 +29,9 @@ describe("docs stay in step with the code (#61)", () => {
     });
 
     it("publishes docker/README.md, which fits Docker Hub's 25,000-byte limit", () => {
-        expect(read(".github/workflows/publish-docker.yml")).toContain("readme-filepath: ./docker/README.md\n");
+        expect(read(".github/workflows/publish-docker.yml")).toMatch(
+            /^ +readme-filepath: \.\/docker\/README\.md$/m
+        );
         expect(Buffer.byteLength(read("docker/README.md"))).toBeLessThan(25_000);
     });
 });

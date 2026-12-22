@@ -120,6 +120,10 @@ The server includes intelligent features like automatic URL detection for creati
       </td>
     </tr>
     <tr>
+      <td><a href="#agent-skills">Agent Skills</a></td>
+      <td></td>
+    </tr>
+    <tr>
       <td><a href="#security">Security</a></td>
       <td></td>
     </tr>
@@ -805,6 +809,26 @@ Both tools return human-readable `content` for the model and a machine-readable 
 **Invalid arguments** (a missing `title`, a malformed `topic`, an unknown `priority`, …) are rejected by the MCP SDK's schema validation before the tool runs. They come back with `isError: true` and a text-only `MCP error -32602: Input validation error: …` message that names the field and the expected format, with no `structuredContent`.
 
 **Failures inside the tool** set `isError: true` and return `{ "success": false, "error": "<message>" }`. The error message is specific for an invalid `url`, `topic`, link (`actions`, `click`, `attach`, `icon`) or attachment, an authentication failure (HTTP 401/403), a non-2xx status code (`... Status code: 500`, with advice if the notification asked for an email), an email that can't be sent (`Invalid email configuration: ...`), or a network failure, named with Node's error code: `... could not connect to the ntfy server (ECONNREFUSED)` when no connection was made, or `... the request to the ntfy server failed (ECONNRESET)` when it broke after connecting (the notification may have been delivered). Anything else is reported generically (`Failed to send ntfy notification` / `Failed to fetch ntfy messages`), so raw input or server text is never echoed back to the model. The full underlying error is written to the server's stderr log.
+
+## Agent Skills
+
+The tools tell an agent how to send a notification. These optional [Agent Skills](https://agentskills.io) teach it when to send one and what to put in it. They work in Claude Code, Codex, GitHub Copilot, Cursor and other agents that support skills. The agent loads one only when it needs it.
+
+| Skill | What it teaches |
+| --- | --- |
+| [`ntfy-me`](skills/ntfy-me/SKILL.md) | When a notification is worth sending, how to write it, what to keep out of it, and what to do when it fails |
+| [`ntfy-me-setup`](skills/ntfy-me-setup/SKILL.md) | How to add this server to your client, choose a safe topic, and test it |
+| [`ntfy-me-ask`](skills/ntfy-me-ask/SKILL.md) | How to ask you a question through ntfy and wait for your reply. **Anyone who can publish to the topic can answer**, so install it only if your topic is access-controlled |
+
+```bash
+# The first two, in the current project (add -g for all your projects)
+npx skills add gitmotion/ntfy-me-mcp --skill ntfy-me ntfy-me-setup
+
+# Asking questions through ntfy, if you want it
+npx skills add gitmotion/ntfy-me-mcp --skill ntfy-me-ask
+```
+
+Without any skill, the server still sends every MCP client a few lines of basic guidance (MCP `instructions`).
 
 ## Security
 
