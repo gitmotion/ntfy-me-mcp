@@ -4,13 +4,14 @@ const IMAGE_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
 // linkify also reports bare URLs as links; only ones that spell out http(s)://.
 const parser = new MarkdownIt({ linkify: true });
 parser.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
-// A single-label name, *.localhost or 127.x.x.x: never this machine, seen from a phone.
-const UNREACHABLE_HOST_PATTERN = /^[^.]*$|\.localhost$|^127\./;
+// A name without a dot, *.localhost and this machine's own addresses: seen from a
+// phone, never the machine the agent meant. Matched without a trailing dot.
+const UNREACHABLE_HOST_PATTERN = /^[^.:]*$|\.localhost$|^127(?:\.\d+){3}$|^0\.0\.0\.0$|^\[::1?\]$/;
 /** The URL to attach, or undefined if it isn't allowed or a phone could never load it. */
 function toAttachableUrl(url) {
     try {
         const parsed = new URL(validateAttachUrl(String(url ?? "")));
-        return UNREACHABLE_HOST_PATTERN.test(parsed.hostname) ? undefined : parsed;
+        return UNREACHABLE_HOST_PATTERN.test(parsed.hostname.replace(/\.$/, "")) ? undefined : parsed;
     }
     catch {
         return undefined;
@@ -42,4 +43,12 @@ export function detectImageUrl(text) {
         }
     }
     return linkedImage;
+}
+/**
+ * Whether a link as written in a message is the attached one. `attachedUrl` is a
+ * normalized URL; the markdown parser also encodes a few characters that the URL
+ * parser keeps, such as brackets, so both forms count.
+ */
+export function isSameLink(link, attachedUrl) {
+    return [link, parser.normalizeLink(link)].some((url) => URL.parse(url)?.href === attachedUrl);
 }

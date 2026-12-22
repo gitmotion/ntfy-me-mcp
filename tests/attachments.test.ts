@@ -92,8 +92,16 @@ describe("detectImageUrl (#27)", () => {
         );
     });
 
-    it("still attaches an image from the local network, which a phone at home can load", () => {
-        expect(detectImageUrl("http://192.168.1.20/cam.jpg")).toBe("http://192.168.1.20/cam.jpg");
+    it.each([
+        "http://192.168.1.20/cam.jpg", // a phone at home can load it
+        "https://127.example.com/a.png",
+        "https://127a.example.com/a.png",
+        "https://notlocalhost.example/a.png",
+        "https://my.notlocalhost/a.png",
+        "http://[2001:db8::1]/a.png",
+        "https://example.com/a.png?next=/logo.svg",
+    ])("attaches %s", (url) => {
+        expect(detectImageUrl(`![a](${url})`)).toBe(url);
     });
 
     // ntfy answers 400 unless the link starts with a lowercase http(s)://.
@@ -122,6 +130,12 @@ describe("detectImageUrl (#27)", () => {
         "http://localhost:3000/cat.png",
         "http://127.0.0.1/cat.png",
         "http://app.localhost/cat.png",
+        "![cat](http://localhost./cat.png)",
+        "![cat](http://app.localhost./cat.png)",
+        "![cat](http://nas/cat.png)",
+        "![cat](http://0.0.0.0/cat.png)",
+        "![cat](http://[::1]/cat.png)",
+        "![CI](https://example.com/actions/badge.SVG?branch=main)",
         "https://alice@example.com/cat.png",
         "https://example.com/logo.svg",
         "![CI](https://example.com/actions/badge.svg)",
