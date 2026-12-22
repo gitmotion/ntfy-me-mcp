@@ -1,124 +1,111 @@
 ---
 name: ntfy-me-setup
-description: Guide users through installing and configuring ntfy-me-mcp in AI coding clients like Claude Code, VS Code, Codex, and Cursor, including topic selection and tokens.
+description: Install and configure the ntfy-me-mcp server in Claude Code, VS Code, Cursor, Claude Desktop or Codex, choose a safe topic, and check that a notification arrives. Use when the user wants to set up ntfy notifications for their agent or fix a setup that doesn't work.
 ---
 
-# ntfy-me Setup Skill
+# Setting up ntfy-me-mcp
 
-This skill guides AI coding assistants in helping users install, configure, and verify the `ntfy-me-mcp` Model Context Protocol (MCP) server in their AI development environment.
+It needs Node.js 24 or newer (check with `node --version`), or [Docker](https://hub.docker.com/r/gitmotion/ntfy-me-mcp).
 
-## Step 1: Choose Topic and Server
+## 1. Choose the server and topic
 
-1. **Server (`NTFY_URL`)**:
-   - Default: `https://ntfy.sh` (public cloud server).
-   - Self-hosted: Specify your custom base URL, e.g., `https://ntfy.example.com`.
+Ask the user whether they have their own ntfy server. If not, use the public one, `https://ntfy.sh`.
 
-2. **Topic Name (`NTFY_TOPIC`)**:
-   - On public servers (`ntfy.sh`), topic names are shared and unauthenticated by default.
-   - Choose a long, unguessable string (e.g., generate a UUID or random suffix: `my-dev-alerts-9a8f2c71`).
-   - Allowed characters: alphanumeric, underscores (`_`), and hyphens (`-`). Length: 1–128 characters.
+On ntfy.sh a topic name works like a password: anyone who knows it can read and send messages. Suggest a random one, and don't use a name from the project:
 
-3. **Access Token (`NTFY_TOKEN`)**:
-   - If using an authenticated topic on a self-hosted instance or ntfy.sh with user accounts, obtain a token (`tk_...`) and configure `NTFY_TOKEN`.
-   - Never commit tokens to public repositories.
+```bash
+node -e 'console.log("alerts-" + require("node:crypto").randomBytes(8).toString("hex"))'
+```
 
----
+A topic may contain letters, numbers, `_` and `-`, up to 64 characters.
 
-## Step 2: Install and Configure Client
+Have the user subscribe to it now, in the [ntfy app](https://ntfy.sh/app) or their server's web page.
+
+## 2. Handle the token safely
+
+Only a protected topic needs an access token (`NTFY_TOKEN`). **Never ask the user to paste it in the chat, and never write it into a file that is committed.** Tell them where to put it, and let them do it.
+
+## 3. Add the server
+
+Leave out `NTFY_URL` for ntfy.sh, and `NTFY_TOKEN` for a public topic.
 
 ### Claude Code
 
-Add the MCP server using the CLI:
-
 ```bash
-claude mcp add ntfy-me npx -y ntfy-me-mcp \
-  -e NTFY_TOPIC="your-unique-topic-here"
+claude mcp add ntfy-me-mcp --scope user -e NTFY_TOPIC=your-topic -e NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp
 ```
 
-For self-hosted instances with authentication:
-
-```bash
-claude mcp add ntfy-me npx -y ntfy-me-mcp \
-  -e NTFY_URL="https://ntfy.example.com" \
-  -e NTFY_TOPIC="your-topic" \
-  -e NTFY_TOKEN="your-token"
-```
-
----
-
-### VS Code / Claude Desktop / Cline (`mcp.json`)
-
-Add to `mcp.json` or your extension's MCP configuration:
+The `--` is required. With a token, use `.mcp.json` in the project instead, which reads it from the user's shell environment:
 
 ```json
 {
   "mcpServers": {
-    "ntfy-me": {
+    "ntfy-me-mcp": {
       "command": "npx",
       "args": ["-y", "ntfy-me-mcp"],
       "env": {
-        "NTFY_TOPIC": "your-unique-topic-here",
-        "NTFY_URL": "https://ntfy.sh"
+        "NTFY_TOPIC": "your-topic",
+        "NTFY_URL": "https://ntfy.example.com",
+        "NTFY_TOKEN": "${NTFY_TOKEN:-}"
       }
     }
   }
 }
 ```
 
-*Tip for VS Code*: To avoid storing tokens in plain text in `settings.json`, use VS Code's input resolution or environment variables.
+### Cursor and Claude Desktop
 
----
+The same `mcpServers` format, in `~/.cursor/mcp.json` or `claude_desktop_config.json`. Claude Desktop doesn't fill in `${...}` references, so there the user enters the token itself.
 
-### OpenAI Codex (`config.toml`)
+### VS Code
 
-Add to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.ntfy_me]
-command = "npx"
-args = ["-y", "ntfy-me-mcp"]
-
-[mcp_servers.ntfy_me.env]
-NTFY_TOPIC = "your-unique-topic-here"
-NTFY_URL = "https://ntfy.sh"
-```
-
----
-
-### Cursor
-
-1. Open **Cursor Settings** -> **Features** -> **MCP Servers**.
-2. Click **+ Add New MCP Server**.
-3. Set:
-   - **Type**: `command`
-   - **Name**: `ntfy-me`
-   - **Command**: `npx -y ntfy-me-mcp`
-   - Set environment variable `NTFY_TOPIC` to your chosen topic.
-
----
-
-## Step 3: Subscribe to the Topic on Your Device
-
-To receive alerts on your phone or workstation:
-
-1. **Mobile App**:
-   - Install the official **ntfy** app from [Google Play](https://play.google.com/store/apps/details?id=io.heckel.ntfy), [F-Droid](https://f-droid.org/packages/io.heckel.ntfy/), or the [iOS App Store](https://apps.apple.com/app/ntfy/id1625396347).
-   - Tap **+** and subscribe to your topic name. If self-hosted, enter the server URL.
-2. **Web / Desktop**:
-   - Visit `https://ntfy.sh/<your-topic>` (or your self-hosted URL).
-   - Enable browser notifications.
-
----
-
-## Step 4: Verify with a Test Notification
-
-Once configured, verify the connection by calling `ntfy_me`:
+In `.vscode/mcp.json` or the user-level `mcp.json`. The key is `servers`, and VS Code can ask for the token and store it securely:
 
 ```json
 {
-  "title": "ntfy-me Connection Verified",
-  "message": "ntfy-me-mcp successfully connected to your AI assistant!",
-  "tags": ["tada", "white_check_mark"],
-  "priority": "default"
+  "inputs": [
+    { "type": "promptString", "id": "ntfy_token", "description": "ntfy access token", "password": true }
+  ],
+  "servers": {
+    "ntfy-me-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "ntfy-me-mcp"],
+      "env": {
+        "NTFY_TOPIC": "your-topic",
+        "NTFY_URL": "https://ntfy.sh",
+        "NTFY_TOKEN": "${input:ntfy_token}"
+      }
+    }
+  }
 }
 ```
+
+### Codex
+
+```bash
+codex mcp add ntfy-me-mcp --env NTFY_TOPIC=your-topic --env NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp
+```
+
+Optional settings, such as more than one topic (`NTFY_TOPICS_ALLOWLIST`) or email (`NTFY_EMAIL`), are in the [README](https://github.com/gitmotion/ntfy-me-mcp#environment-variables).
+
+## 4. Test it
+
+Restart the client so it loads the server, then call `ntfy_me`:
+
+```json
+{
+  "title": "ntfy is set up",
+  "message": "Your agent can now send you notifications.",
+  "tags": ["tada"]
+}
+```
+
+Ask the user whether it arrived. The tool reporting success only means the ntfy server accepted it.
+
+## If it doesn't work
+
+- **The server doesn't start**: read its log in the client. It exits with a message naming the setting that is wrong, such as `NTFY_TOPIC` or `NTFY_URL`.
+- **"unresolved" placeholder in the log**: the client passed `${...}` through as text. Use a form that client supports, or the token itself.
+- **Authentication failed**: the topic is protected and `NTFY_TOKEN` is missing or wrong.
+- **Success, but nothing arrives**: compare the topic and the server in the app with the configured ones, letter by letter.

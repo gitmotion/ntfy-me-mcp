@@ -2,7 +2,7 @@ import { encodeHeaderValue } from './headers.js';
 import { Logger } from './logger.js';
 import { messageDataSchema, } from '../schemas/messageData.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
-import { validateAccessToken, validateNtfyTopic, validateNtfyUrl } from './validation.js';
+import { REDIRECT_NOT_FOLLOWED_HINT, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
 /**
  * Fetches cached messages from an ntfy server
@@ -75,7 +75,10 @@ export async function fetchMessages(options) {
         logger.info(`Fetching messages for topic ${topic}` +
             `${appliedFilters.length > 0 ? ` with filters: ${appliedFilters.join(', ')}` : ''}`);
         // Make the API call
-        const response = await fetch(endpoint.toString(), { headers });
+        const response = await fetch(endpoint.toString(), {
+            headers,
+            redirect: parsedOptions.followRedirects ? 'follow' : 'manual',
+        });
         if (!response.ok) {
             // Handle authentication errors
             if (response.status === 401 || response.status === 403) {
@@ -83,7 +86,8 @@ export async function fetchMessages(options) {
                     `This ntfy topic requires an access token.`);
             }
             // Handle other errors
-            throw new Error(`Failed to fetch ntfy messages. Status code: ${response.status}`);
+            throw new Error(`Failed to fetch ntfy messages. Status code: ${response.status}` +
+                (response.status >= 300 && response.status < 400 ? REDIRECT_NOT_FOLLOWED_HINT : ''));
         }
         // Get the raw response data
         const rawResponse = await response.text();

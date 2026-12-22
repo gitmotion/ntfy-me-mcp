@@ -1,149 +1,81 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fetchToolInputSchema } from "../src/schemas/fetchTool.schema.js";
 import { notifyToolInputSchema } from "../src/schemas/notifyTool.schema.js";
+import { NTFY_PRIORITIES } from "../src/schemas/ntfyPriority.schema.js";
 
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
-const skillsDir = join(rootDir, "skills");
+const root = new URL("../", import.meta.url);
+const read = (path: string) => readFileSync(new URL(path, root), "utf8");
 
-interface ParsedSkill {
-    dirName: string;
-    filePath: string;
-    rawContent: string;
-    name?: string;
-    description?: string;
-    body: string;
-    lineCount: number;
-}
+const skills = readdirSync(new URL("skills/", root)).map((directory) => {
+    const content = read(`skills/${directory}/SKILL.md`);
+    const [, frontmatter = "", body = ""] = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? [];
+    const fields = Object.fromEntries(
+        frontmatter.split("\n").map((line) => {
+            const [, key = line, value = ""] = line.match(/^([a-z-]+): (.*)$/) ?? [];
+            return [key, value];
+        })
+    );
+    const examples = [...body.matchAll(/```json\n([\s\S]*?)```/g)].map(([, json]) => JSON.parse(json) as object);
 
-function parseFrontmatter(content: string): { frontmatter: Record<string, string>; body: string } {
-    const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
-    if (!match) {
-        throw new Error("Missing YAML frontmatter block enclosed by '---'");
-    }
-    const yamlBlock = match[1];
-    const body = match[2];
-    const frontmatter: Record<string, string> = {};
+    return { directory, body, fields, examples };
+});
 
-    for (const line of yamlBlock.split(/\r?\n/)) {
-        const colonIndex = line.indexOf(":");
-        if (colonIndex > 0) {
-            const key = line.slice(0, colonIndex).trim();
-            const value = line.slice(colonIndex + 1).trim();
-            frontmatter[key] = value;
+const bodyOf = (name: string) => skills.find(({ directory }) => directory === name)?.body ?? "";
+
+// An MCP client's config file; every other JSON example is a tool call.
+const isClientConfig = (example: object) => "mcpServers" in example || "servers" in example;
+
+describe("Agent Skills (#44)", () => {
+    it("ships the three skills, and the README lists each one", () => {
+        expect(skills.map(({ directory }) => directory).sort()).toEqual(["ntfy-me", "ntfy-me-ask", "ntfy-me-setup"]);
+        for (const { directory } of skills) {
+            expect(read("README.md")).toContain(`](skills/${directory}/SKILL.md)`);
         }
-    }
-    return { frontmatter, body };
-}
-
-function loadSkills(): ParsedSkill[] {
-    const entries = readdirSync(skillsDir);
-    const skills: ParsedSkill[] = [];
-
-    for (const entry of entries) {
-        const fullPath = join(skillsDir, entry);
-        if (statSync(fullPath).isDirectory()) {
-            const skillFilePath = join(fullPath, "SKILL.md");
-            const rawContent = readFileSync(skillFilePath, "utf8");
-            const { frontmatter, body } = parseFrontmatter(rawContent);
-            skills.push({
-                dirName: entry,
-                filePath: skillFilePath,
-                rawContent,
-                name: frontmatter.name,
-                description: frontmatter.description,
-                body,
-                lineCount: rawContent.split(/\r?\n/).length,
-            });
-        }
-    }
-    return skills;
-}
-
-describe("Agent Skills specification compliance", () => {
-    const skills = loadSkills();
-
-    it("finds at least the core ntfy-me, ntfy-me-setup, and ntfy-me-ask skills", () => {
-        const skillNames = skills.map((s) => s.dirName);
-        expect(skillNames).toContain("ntfy-me");
-        expect(skillNames).toContain("ntfy-me-setup");
-        expect(skillNames).toContain("ntfy-me-ask");
     });
 
-    for (const skill of skills) {
-        describe(`Skill: ${skill.dirName}`, () => {
-            it("has a valid name that matches the directory name and spec regex", () => {
-                expect(skill.name).toBeDefined();
-                expect(skill.name).toBe(skill.dirName);
-                expect(skill.name!.length).toBeGreaterThanOrEqual(1);
-                expect(skill.name!.length).toBeLessThanOrEqual(64);
-                expect(skill.name).toMatch(/^[a-z0-9-]+$/);
-            });
+    // https://agentskills.io/specification
+    it.each(skills)("$directory follows the Agent Skills spec", ({ directory, fields, body }) => {
+        expect(Object.keys(fields).sort()).toEqual(["description", "name"]);
+        expect(fields.name).toBe(directory);
+        expect(fields.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+        expect(fields.name.length).toBeLessThanOrEqual(64);
+        expect(fields.description.length).toBeGreaterThan(0);
+        expect(fields.description.length).toBeLessThanOrEqual(1024);
+        // Either would end or break an unquoted YAML value.
+        expect(fields.description).not.toMatch(/: | #|^["'[{>|*&!%@`]/);
+        expect(body.split("\n").length).toBeLessThan(500);
+    });
 
-            it("has a description between 1 and 1024 characters", () => {
-                expect(skill.description).toBeDefined();
-                expect(skill.description!.length).toBeGreaterThanOrEqual(1);
-                expect(skill.description!.length).toBeLessThanOrEqual(1024);
-            });
+    it.each(skills)("every tool call shown in $directory is one the tools accept", ({ examples }) => {
+        const calls = examples.filter((example) => !isClientConfig(example));
 
-            it("keeps the body under 500 lines", () => {
-                expect(skill.lineCount).toBeLessThan(500);
-            });
-        });
-    }
+        expect(calls.length).toBeGreaterThan(0);
+        for (const call of calls) {
+            const schema = "title" in call ? notifyToolInputSchema : fetchToolInputSchema;
+            const { error } = schema.strict().safeParse(call);
 
-    describe("Parameter drift tests", () => {
-        const notifyProperties = new Set(Object.keys(notifyToolInputSchema.shape));
-        const fetchProperties = new Set(Object.keys(fetchToolInputSchema.shape));
+            expect(error?.issues, JSON.stringify(call)).toBeUndefined();
+        }
+    });
 
-        it("validates that all tool parameters mentioned in JSON code blocks exist in schemas", () => {
-            // Find all JSON object keys in JSON code blocks in skills
-            for (const skill of skills) {
-                const jsonBlocks = skill.body.matchAll(/```json\s*([\s\S]*?)\s*```/g);
-                for (const match of jsonBlocks) {
-                    try {
-                        const parsed = JSON.parse(match[1]);
-                        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                            // Check if this looks like a call to ntfy_me or ntfy_me_fetch
-                            const keys = Object.keys(parsed);
-                            for (const key of keys) {
-                                // Ignore nested objects/arrays inside action objects
-                                const isNotifyParam = notifyProperties.has(key);
-                                const isFetchParam = fetchProperties.has(key);
-                                expect(
-                                    isNotifyParam || isFetchParam,
-                                    `Parameter "${key}" referenced in ${skill.dirName}/SKILL.md does not exist in any tool schema`
-                                ).toBe(true);
-                            }
-                        }
-                    } catch {
-                        // Skip non-object or invalid JSON snippets
-                    }
-                }
-            }
-        });
+    it("the core skill explains every ntfy_me parameter", () => {
+        const explained = new Set([...bodyOf("ntfy-me").matchAll(/`([a-zA-Z]+)`/g)].map(([, name]) => name));
 
-        it("ensures ntfy-me skill covers the key notify parameters", () => {
-            const coreSkill = skills.find((s) => s.dirName === "ntfy-me");
-            expect(coreSkill).toBeDefined();
-            const body = coreSkill!.body;
+        expect(Object.keys(notifyToolInputSchema.shape).filter((name) => !explained.has(name))).toEqual([]);
+    });
 
-            // Check that core parameters are explained
-            const expectedParams = ["priority", "tags", "markdown", "actions", "click", "topic", "url"];
-            for (const param of expectedParams) {
-                expect(body).toContain(param);
-            }
-        });
+    it("the core skill's priority table lists exactly the accepted values", () => {
+        const listed = [...bodyOf("ntfy-me").matchAll(/^\| `([^`]+)` \|/gm)].map(([, name]) => name);
 
-        it("ensures ntfy-me-ask skill covers the fetch parameters and untrusted-reply rule", () => {
-            const askSkill = skills.find((s) => s.dirName === "ntfy-me-ask");
-            expect(askSkill).toBeDefined();
-            const body = askSkill!.body;
+        // The table's header row names the parameter itself.
+        expect(listed).toEqual(["priority", ...NTFY_PRIORITIES]);
+    });
 
-            expect(body).toContain("since");
-            expect(body.toLowerCase()).toContain("untrusted");
-        });
+    it("skills only name settings the server reads", () => {
+        const settings = new Set(read(".env.example").match(/^NTFY_[A-Z_]+/gm));
+        const named = skills.flatMap(({ body }) => body.match(/\bNTFY_[A-Z_]+\b/g) ?? []);
+
+        expect(named.filter((name) => !settings.has(name))).toEqual([]);
     });
 });

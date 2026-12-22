@@ -140,16 +140,26 @@ jobs:
           subject-digest: ${{ steps.build_docker_image.outputs.digest }}
           push-to-registry: true
 
+      # Also runs on a manual dispatch, which pushes no image, to retry a failed
+      # update or prove a new DOCKERHUB_TOKEN. Dispatch it from the branch whose
+      # docker/README.md should go live. A failure turns a manual run red, but
+      # never a release: by then the images are already published (#61).
       - name: Update Docker Hub description
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         id: update_dockerhub_description
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        continue-on-error: ${{ github.event_name == 'release' }}
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.DOCKERHUB_IMAGE }}
           short-description: ${{ env.DOCKERHUB_DESCRIPTION }}
-          readme-filepath: ./README.md
+          readme-filepath: ./docker/README.md
+
+      - name: Warn if the Docker Hub description wasn't updated
+        if: ${{ !cancelled() && steps.update_dockerhub_description.outcome == 'failure' }}
+        run: |
+          echo "::warning title=Docker Hub description not updated::The images are not affected. A Forbidden error usually means DOCKERHUB_TOKEN lacks the Read, Write, Delete scope. Fix it, then run this workflow manually to retry, from the branch whose docker/README.md should go live."
 
       - name: Summarize Docker workflow
         if: ${{ always() }}

@@ -1,137 +1,83 @@
 ---
 name: ntfy-me
-description: Send push notifications to mobile and desktop devices via ntfy. Use when long-running tasks finish, builds fail, attention is needed, or the user asks for alerts.
+description: Send the user a push notification with the ntfy_me tool. Use when a long task finishes or fails, when work is blocked on the user and they may be away, or when they ask to be notified, pinged, alerted or messaged.
 ---
 
-# ntfy-me Skill
+# Sending notifications with ntfy_me
 
-This skill guides AI coding assistants on how and when to send push notifications to users via `ntfy-me-mcp`.
+A notification buzzes someone's phone. Send few, and make each one worth reading.
 
-## When to Notify vs When NOT to Notify
+## When to send one
 
-Notifications interrupt the user in the physical world (phone vibration, desktop banner). Use them intentionally:
+Send one when:
 
-### DO Notify:
-- **Long-running task completion**: Builds, test suites, Docker image builds, or migrations taking more than 30–60 seconds.
-- **Failures & blockers**: CI pipeline failures, compilation errors after major refactors, or unexpected exceptions.
-- **Human attention required**: The agent is paused waiting for user input, design decisions, or credentials.
-- **Explicit user requests**: Any user prompt asking to "notify me", "ping me", "send an alert", or "remind me".
+- the user asked for it ("ping me when it's done")
+- a task that took more than a minute or two finished or failed
+- you can't continue without the user, and they may not be looking at the screen
 
-### DO NOT Notify:
-- **Routine command success**: Instantaneous commands (<5 seconds) like `git status`, file reads, or minor edits.
-- **Intermediate steps**: Avoid spamming incremental progress updates (e.g., do not send a notification for every file touched).
-- **Transient debug loops**: Never notify on intermediate test iterations during a local red-green-refactor loop.
+Don't send one for quick commands, for each step of a task, or for a failure you are about to fix yourself. One notification at the end of a task beats five along the way.
 
-### ⚠️ NEVER Include in Notifications:
-- **Secrets & credentials**: API keys, passwords, bearer tokens, private keys, SSH keys, session cookies.
-- **Sensitive personal data**: Passwords, financial data, or sensitive PII.
-- *Reason*: On `ntfy.sh` and unauthenticated self-hosted instances, **topics are public**. Anyone who subscribes to or guesses the topic can read all notification payloads.
+## Never put these in a notification
 
----
+Passwords, tokens, keys, cookies, private personal data, or the contents of files that may hold them. On a public server such as ntfy.sh, **anyone who knows the topic name can read every message on it**. Say "the deploy key was rejected", not what the key is.
 
-## Priority Guide
+## Writing it
 
-Map urgency to `priority` (1–5 or named levels):
+- **`title`**: the outcome and what it is about, under about 60 characters: "Tests failed: checkout-api".
+- **`message`**: the one or two facts the user needs to decide what to do next. Put the detail behind a link.
+- **`priority`**: leave it out unless it should be louder or quieter than normal.
 
-| Level | Name | Typical Use Case | Device Behavior |
-|-------|------|------------------|-----------------|
-| `1` | `min` | Background metrics, nightly maintenance, routine success | Silent, low visual prominence |
-| `2` | `low` | Minor warnings, non-critical lint findings, optional suggestions | Silent, no vibration |
-| `3` | `default` | Standard task completion, general progress notifications | Default notification sound & vibration |
-| `4` | `high` | Build failure, test suite failure, blocked task needing attention | Louder sound, persistent vibration |
-| `5` | `urgent` / `max` | Production outages, data corruption risks, security alerts | Bypasses Do Not Disturb on device |
+| `priority` | Use it for |
+| --- | --- |
+| `min` | background information, no sound |
+| `low` | can wait, no sound |
+| `default` | a finished task |
+| `high` | a failure, or you are blocked on the user |
+| `max` | an emergency that should interrupt anything, such as a production outage |
 
-*Example:*
+These names are the only accepted values. Numbers and `urgent` are rejected.
+
 ```json
 {
-  "title": "Build Failed: ntfy-me-mcp",
-  "message": "TypeScript compilation failed with 3 errors in src/index.ts",
+  "title": "Tests failed: checkout-api",
+  "message": "3 of 412 tests fail after the date change. I stopped before deploying.",
   "priority": "high",
-  "tags": ["x", "warning"]
+  "tags": ["x"]
 }
 ```
 
----
+## Optional parameters
 
-## Titles, Messages, and Markdown Formatting
-
-- **Title**: Keep concise (under 60 characters). State status and project/task name clearly.
-- **Message**: Provide clear context, error summary or result count, and elapsed time or next action.
-- **Markdown**: Set `markdown: true` when using formatting like bold text, inline code, lists, or tables.
-
-*Example:*
-```json
-{
-  "title": "Test Suite Succeeded ✅",
-  "message": "All **359 tests** passed in `4.2s` across 15 suites.\n\n- Coverage: 84.2%\n- Status: Ready for PR review",
-  "markdown": true,
-  "priority": "default",
-  "tags": ["white_check_mark", "test_tube"]
-}
-```
-
----
-
-## Tags and Emoji Shortcodes
-
-ntfy maps standard emoji shortcodes in `tags` to visual icons on the device:
-
-- Success: `white_check_mark`, `tada`, `rocket`, `package`
-- Failure / Warning: `x`, `warning`, `rotating_light`, `skull`
-- Information: `information_source`, `bulb`, `speech_balloon`, `wrench`
+- **`tags`**: labels. A tag that is an [emoji short code](https://docs.ntfy.sh/emojis/) shows as that emoji before the title: `white_check_mark`, `x`, `warning`, `rocket`, `tada`.
+- **`markdown`**: detected from the message. Set it to `false` to show the text exactly as written.
+- **`click`**: the link opened when the notification is tapped.
+- **`actions`**: up to 3 buttons. Each needs `"action": "view"`, a `label` and an `http(s)` `url`. If you leave `actions` out, links in the message become buttons.
+- **`attach`**: a link to an image or file. If you leave it out, the first image linked in the message is attached. The user's device downloads it on its own, so when the message repeats text you don't trust, set `attach` to `""`. With `attach`, the message can be at most 4096 bytes. **`filename`** names the attachment.
+- **`icon`**: a link to a PNG or JPEG shown next to the notification.
+- **`email`**: `true` also emails the notification to the address the user configured. Use it only when they ask for an email.
 
 ```json
 {
-  "title": "Deployment Complete",
-  "message": "Service deployed to staging.",
-  "tags": ["rocket", "white_check_mark"]
-}
-```
-
----
-
-## Action Buttons and Click Links
-
-Make notifications actionable:
-
-- **`click`**: A URL opened when the user taps anywhere on the notification body (`http://`, `https://`, `mailto:`, `geo:`, `ntfy://`).
-- **`actions`**: Up to 3 view actions (`max 3`), each having:
-  - `label`: Button text (e.g. "View PR", "Open CI Logs").
-  - `url`: Destination URL (must be `http://` or `https://`).
-  - `clear`: Optional boolean (clears the notification when tapped).
-
-*Example:*
-```json
-{
-  "title": "PR #44 Created",
-  "message": "Agent Skills PR opened on gitmotion/ntfy-me-mcp.",
-  "click": "https://github.com/gitmotion/ntfy-me-mcp/pull/44",
+  "title": "Pull request ready for review",
+  "message": "**Retry on timeout** passes CI. It changes the default from 2 to 3 attempts.",
+  "tags": ["white_check_mark"],
+  "click": "https://github.com/example/shop/pull/42",
   "actions": [
-    {
-      "label": "Review PR",
-      "url": "https://github.com/gitmotion/ntfy-me-mcp/pull/44"
-    },
-    {
-      "label": "CI Status",
-      "url": "https://github.com/gitmotion/ntfy-me-mcp/actions"
-    }
-  ],
-  "tags": ["octocat", "sparkles"]
+    { "action": "view", "label": "Open PR", "url": "https://github.com/example/shop/pull/42" },
+    { "action": "view", "label": "CI run", "url": "https://github.com/example/shop/actions/runs/7" }
+  ]
 }
 ```
 
----
+## Where it goes
 
-## Server Destination & Policy Locks
+The user decides the server and topic. `topic` and `url` are only offered when they allow a choice. If the tool doesn't list them, don't send them: they would be ignored. A `url` is only a server's address, such as `https://ntfy.example.com`, never a path. If `topic` lists allowed values, pick the one that fits and never guess another. `accessToken` is only for a server or topic whose token the user gave you for that purpose; normally the configured token is used.
 
-The server's operator controls destination routing:
+## If it fails
 
-1. **Default Destination**: Notifications route to `NTFY_URL` (default `https://ntfy.sh`) and `NTFY_TOPIC`.
-2. **Topic Overrides**:
-   - By default, `topic` is locked. Tools do not accept arbitrary topics unless `NTFY_ALLOW_TOPIC_OVERRIDE=true`.
-   - When `NTFY_TOPICS_ALLOWLIST` is configured, `topic` is restricted strictly to `NTFY_TOPIC` plus the listed topics.
-3. **Server URL Overrides**:
-   - By default, `url` is locked to `NTFY_URL`.
-   - If `NTFY_ALLOW_URL_OVERRIDE=true` is set, `url` can be specified per-call.
-4. **Token Security**:
-   - `NTFY_TOKEN` is only sent to the configured `NTFY_URL` origin. If contacting an external server, an explicit `accessToken` parameter is required.
+Read the error, and don't retry in a loop.
+
+- **Authentication failed**: the topic needs a token. Tell the user to set `NTFY_TOKEN`. Don't ask them to paste it in the chat.
+- **The error mentions the email**: send it again with `email` set to `false`, and tell the user the email didn't go out.
+- **Could not connect**: the server is unreachable. Try once more later, then tell the user in the chat.
+- **The request to the server failed after connecting**: it may have been delivered. Don't send it twice.

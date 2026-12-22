@@ -69,14 +69,11 @@ The server includes intelligent features like automatic URL detection for creati
 - 🎯 **Smart Action Links**: Automatically detects URLs in messages and creates view actions
 - 🔗 **Click URLs**: Choose the link that opens when the notification is tapped
 - 📄 **Intelligent Markdown**: Auto-detects and enables markdown formatting when present
+- 🖼️ **Images**: Shows the first image linked in a message as a preview, or attach an image, file or icon by link
 - 🔒 **Secure**: Optional authentication with access tokens
 - 🔑 **Input Masking**: Securely store your ntfy token in your vs config!
+- 📨 **Email**: Also send notifications to your email address (needs an ntfy server with email enabled)
 - 🌐 **Self-hosted Support**: Works with both ntfy.sh and self-hosted ntfy instances
-
-#### Coming soon...
-- 📨 **Email**: Send notifications to email (requires ntfy email server configuration)
-- 🖼️ **Image urls**: Intelligent image url detection to automatically include image urls in messages and notifications
-- 🏁 and more!
 
 ## Table of Contents
 
@@ -124,9 +121,7 @@ The server includes intelligent features like automatic URL detection for creati
     </tr>
     <tr>
       <td><a href="#agent-skills">Agent Skills</a></td>
-      <td>
-        <a href="#available-skills">Available Skills</a>
-      </td>
+      <td></td>
     </tr>
     <tr>
       <td><a href="#security">Security</a></td>
@@ -415,6 +410,17 @@ Create a `.env` file by copying the example: `cp .env.example .env` — see [`.e
 | `NTFY_ALLOW_TOPIC_OVERRIDE` | No | `false` | Set to `true` to let the agent choose a per-call `topic`. When off (the default), the `topic` parameter isn't offered to the agent and every notification and fetch uses `NTFY_TOPIC` |
 | `NTFY_TOPICS_ALLOWLIST` | No | — | Comma-separated topics you subscribe to, e.g. `alerts,builds,deploys`. When set, the agent may send to or fetch from `NTFY_TOPIC` or one of these topics, and no other topic. The `topic` parameter is offered as a list of exactly those topics. Takes precedence over `NTFY_ALLOW_TOPIC_OVERRIDE`. An invalid entry, or a value that lists no topics (e.g. `,`), stops the server at startup |
 | `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | Set to `true` to let the agent choose a per-call server `url`. When off (the default), the `url` parameter isn't offered and every request goes to `NTFY_URL`. Even when on, `NTFY_TOKEN` is only sent to `NTFY_URL` |
+| `NTFY_EMAIL` | No | — | The address notifications can also be emailed to: one plain address (`user@example.com`), or `yes` for your ntfy account's verified address (needs `NTFY_TOKEN`). The agent can ask for an email but never choose the address. An invalid value stops the server at startup. See [Email](#email) |
+| `NTFY_EMAIL_DEFAULT` | No | `false` | Set to `true` to email every notification unless a call passes `email: false`. Needs `NTFY_EMAIL`: without it the server stops at startup |
+
+### Email
+
+ntfy can also [email a notification](https://docs.ntfy.sh/publish/#e-mail-notifications). Set `NTFY_EMAIL`, and the agent can ask for it with `email: true`; or set `NTFY_EMAIL_DEFAULT=true` to email everything.
+
+- **The address is yours, not the agent's.** It only comes from `NTFY_EMAIL`, so a prompt-injected agent can't send mail to anyone else. It's never logged, and it's only sent to the `NTFY_URL` server: with `NTFY_ALLOW_URL_OVERRIDE=true`, a notification to another server is never emailed.
+- **Your ntfy server must have email enabled.** Self-hosted servers need the [`smtp-sender-*` settings](https://docs.ntfy.sh/config/#e-mail-notifications). ntfy.sh limits how many emails you can send per day.
+- **If the server refuses the email, it drops the whole notification**, not just the email. The tool then returns an error that says how to send it without the email. A success means ntfy accepted the notification, not that the email arrived.
+- **`NTFY_URL` must be the server's final address.** A notification with an email isn't sent on when the server redirects, for example from `http://` to `https://`.
 
 ### Authentication
 
@@ -550,7 +556,7 @@ TypeScript typing.",
     </tr>
     <tr>
       <td valign="top"><code>url</code></td>
-      <td valign="top">Custom ntfy server URL. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
+      <td valign="top">Address of another ntfy server, without a path. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
       <td valign="top">No</td>
       <td valign="top"><i>Default: <code>NTFY_URL</code></i></td>
     </tr>
@@ -640,6 +646,30 @@ TypeScript typing.",
       <td valign="top">No</td>
       <td valign="top"><code>{ "click": "https://github.com/user/repo/actions/runs/123" }</code></td>
     </tr>
+    <tr>
+      <td valign="top"><code>attach</code></td>
+      <td valign="top">Link to an image or file to <a href="https://docs.ntfy.sh/publish/#attach-file-from-a-url">attach</a>. ntfy apps show images as a preview. If you leave it out, the first image in the message is attached: a markdown image (<code>![alt](link)</code>), otherwise a link whose path ends in <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.gif</code> or <code>.webp</code>. Links inside code, SVGs and <code>localhost</code> links are ignored. Set it to <code>""</code> to attach nothing.<br/><br/>ntfy cuts off a message with an attachment after 4096 bytes. So a longer message is sent without its image, and one with <code>attach</code> returns an error and isn't sent. The attached image gets no automatic action button. Links must be <code>http://</code> or <code>https://</code>, without embedded credentials</td>
+      <td valign="top">No</td>
+      <td valign="top"><code>{ "attach": "https://example.com/chart.png" }</code></td>
+    </tr>
+    <tr>
+      <td valign="top"><code>filename</code></td>
+      <td valign="top">Name shown for the attachment. Ignored when there is no attachment</td>
+      <td valign="top">No</td>
+      <td valign="top"><code>{ "filename": "chart.png" }</code></td>
+    </tr>
+    <tr>
+      <td valign="top"><code>icon</code></td>
+      <td valign="top">Link to a PNG or JPEG shown as the notification's <a href="https://docs.ntfy.sh/publish/#icons">icon</a>. Same link rules as <code>attach</code>. A blank value counts as not provided</td>
+      <td valign="top">No</td>
+      <td valign="top"><code>{ "icon": "https://example.com/logo.png" }</code></td>
+    </tr>
+    <tr>
+      <td valign="top"><code>email</code></td>
+      <td valign="top"><code>true</code> also emails this notification to the address set in <code>NTFY_EMAIL</code>; <code>false</code> skips the email when <code>NTFY_EMAIL_DEFAULT=true</code>. If <code>NTFY_EMAIL</code> isn't set, <code>true</code> returns an error and nothing is sent. See <a href="#email">Email</a></td>
+      <td valign="top">No</td>
+      <td valign="top"><i>Default: <code>NTFY_EMAIL_DEFAULT</code></i><br/><br/><code>{ "email": true }</code></td>
+    </tr>
   </tbody>
 </table>
 
@@ -708,7 +738,7 @@ AI assistants understand various ways to request message fetching:
   <tbody>
     <tr>
       <td valign="top"><code>url</code></td>
-      <td valign="top">Custom ntfy server URL. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
+      <td valign="top">Address of another ntfy server, without a path. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
       <td valign="top">No</td>
       <td valign="top"><i>Default: <code>NTFY_URL</code></i></td>
     </tr>
@@ -778,38 +808,34 @@ Both tools return human-readable `content` for the model and a machine-readable 
 
 **Invalid arguments** (a missing `title`, a malformed `topic`, an unknown `priority`, …) are rejected by the MCP SDK's schema validation before the tool runs. They come back with `isError: true` and a text-only `MCP error -32602: Input validation error: …` message that names the field and the expected format, with no `structuredContent`.
 
-**Failures inside the tool** set `isError: true` and return `{ "success": false, "error": "<message>" }`. The error message is specific for an invalid `url` or `topic`, an authentication failure (HTTP 401/403), a non-2xx status code (`... Status code: 500`), or a network failure, named with Node's error code: `... could not connect to the ntfy server (ECONNREFUSED)` when no connection was made, or `... the request to the ntfy server failed (ECONNRESET)` when it broke after connecting (the notification may have been delivered). Anything else is reported generically (`Failed to send ntfy notification` / `Failed to fetch ntfy messages`), so raw input or server text is never echoed back to the model. The full underlying error is written to the server's stderr log.
+**Failures inside the tool** set `isError: true` and return `{ "success": false, "error": "<message>" }`. The error message is specific for an invalid `url`, `topic`, link (`actions`, `click`, `attach`, `icon`) or attachment, an authentication failure (HTTP 401/403), a non-2xx status code (`... Status code: 500`, with advice if the notification asked for an email), an email that can't be sent (`Invalid email configuration: ...`), or a network failure, named with Node's error code: `... could not connect to the ntfy server (ECONNREFUSED)` when no connection was made, or `... the request to the ntfy server failed (ECONNRESET)` when it broke after connecting (the notification may have been delivered). Anything else is reported generically (`Failed to send ntfy notification` / `Failed to fetch ntfy messages`), so raw input or server text is never echoed back to the model. The full underlying error is written to the server's stderr log.
 
 ## Agent Skills
 
-ntfy-me-mcp ships [Agent Skills](https://agentskills.io/specification) under [`skills/`](skills/) for AI coding assistants such as Claude Code, OpenAI Codex, GitHub Copilot / VS Code, and Cursor.
+The tools tell an agent how to send a notification. These optional [Agent Skills](https://agentskills.io) teach it when to send one and what to put in it. They work in Claude Code, Codex, GitHub Copilot, Cursor and other agents that support skills. The agent loads one only when it needs it.
 
-Install them across your coding agents with the `skills` CLI:
+| Skill | What it teaches |
+| --- | --- |
+| [`ntfy-me`](skills/ntfy-me/SKILL.md) | When a notification is worth sending, how to write it, what to keep out of it, and what to do when it fails |
+| [`ntfy-me-setup`](skills/ntfy-me-setup/SKILL.md) | How to add this server to your client, choose a safe topic, and test it |
+| [`ntfy-me-ask`](skills/ntfy-me-ask/SKILL.md) | How to ask you a question through ntfy and wait for your reply. **Anyone who can publish to the topic can answer**, so install it only if your topic is access-controlled |
 
 ```bash
-# Add to current project:
-npx skills add gitmotion/ntfy-me-mcp
+# The first two, in the current project (add -g for all your projects)
+npx skills add gitmotion/ntfy-me-mcp --skill ntfy-me ntfy-me-setup
 
-# Or install globally for all agents on your machine:
-npx skills add -g gitmotion/ntfy-me-mcp
+# Asking questions through ntfy, if you want it
+npx skills add gitmotion/ntfy-me-mcp --skill ntfy-me-ask
 ```
 
-### Available Skills
-
-| Skill | Directory | Purpose |
-| --- | --- | --- |
-| `ntfy-me` | [`skills/ntfy-me`](skills/ntfy-me) | Core notification guidelines: when to notify vs not, priority levels (1–5), titles, markdown, tags, action buttons, click links, and privacy on public topics. |
-| `ntfy-me-setup` | [`skills/ntfy-me-setup`](skills/ntfy-me-setup) | Walks users through installing and configuring ntfy-me-mcp in Claude Code, VS Code (`mcp.json`), Codex (`config.toml`), and Cursor, choosing safe topics, and sending test pings. |
-| `ntfy-me-ask` | [`skills/ntfy-me-ask`](skills/ntfy-me-ask) | Human-in-the-loop workflows: ask questions via push notification and poll `ntfy_me_fetch` for user responses with safety guidelines for untrusted replies. |
-
-In addition, ntfy-me-mcp provides baseline `instructions` in the MCP `initialize` handshake, so any MCP client can guide the model even without installing local skills.
+Without any skill, the server still sends every MCP client a few lines of basic guidance (MCP `instructions`).
 
 ## Security
 
 ntfy-me-mcp treats every tool argument as untrusted, because it comes from a model that may have read prompt-injected content.
 
-- **URLs:** only `http://` and `https://` server URLs are accepted, from both the `url` argument and `NTFY_URL`. URLs with embedded credentials (`https://user:pass@…`) are rejected; use `NTFY_TOKEN` or `accessToken`.
-- **Startup checks:** a missing or invalid `NTFY_TOPIC`, or an invalid `NTFY_URL` (not http(s), or containing `user:pass@`), stops the server at startup. The error names the variable and is written to stderr, which your MCP client shows in its server log. The server checks these before logging `NTFY_URL`, so embedded credentials never reach the log.
+- **URLs:** only `http://` and `https://` server URLs without a query (`?`) or fragment (`#`) are accepted, from both the `url` argument and `NTFY_URL`. URLs with embedded credentials (`https://user:pass@…`) are rejected; use `NTFY_TOKEN` or `accessToken`.
+- **Startup checks:** a missing or invalid `NTFY_TOPIC`, or an invalid `NTFY_URL` (not http(s), or containing `user:pass@`, `?` or `#`), stops the server at startup. The error names the variable and is written to stderr, which your MCP client shows in its server log. The server checks these before logging `NTFY_URL`, so embedded credentials never reach the log.
 - **Tokens and logs:** access tokens must be printable ASCII without spaces. Errors are written to stderr with bearer values and URL credentials redacted.
 - **Topics:** letters, numbers, `_` and `-` only, up to 128 characters.
 - **Error messages:** only a fixed set of known-safe messages reaches the model. Everything else is replaced with a generic message, so attacker-controlled text is never reflected back (see [#13](https://github.com/gitmotion/ntfy-me-mcp/issues/13)).
@@ -817,7 +843,9 @@ ntfy-me-mcp treats every tool argument as untrusted, because it comes from a mod
 - **Destination control:** by default, every notification and fetch goes to `NTFY_TOPIC` on `NTFY_URL`. The agent is never offered the `topic` or `url` parameters, so a prompt-injected call can't send your messages, or your topic name (which is effectively a password on public ntfy.sh), anywhere else (see [#21](https://github.com/gitmotion/ntfy-me-mcp/issues/21)).
   - `NTFY_TOPICS_ALLOWLIST=alerts,builds` lets the agent choose among the topics you actually subscribe to, plus `NTFY_TOPIC`, and no other topic (see [#34](https://github.com/gitmotion/ntfy-me-mcp/issues/34)). Any other topic is rejected before a request is made, with no silent fallback. These topic names, **including `NTFY_TOPIC`**, appear in the tool schema, so the model and your MCP client can see them. Without an allowlist, the tool schema never contains a topic name. On public ntfy.sh, a topic name works like a password, so only use the allowlist with names you're comfortable sharing with them, or with protected topics.
   - `NTFY_ALLOW_TOPIC_OVERRIDE=true` and `NTFY_ALLOW_URL_OVERRIDE=true` opt back in to any topic or server, independently. If `NTFY_TOPICS_ALLOWLIST` is also set, it wins over `NTFY_ALLOW_TOPIC_OVERRIDE`.
-  - Even with url overrides on, `NTFY_TOKEN` is only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
+  - A per-call `url` can only be a server's address, such as `https://ntfy.example.com`. A path is rejected and that server's redirects aren't followed, because ntfy has other addresses that publish to any topic or email anyone.
+  - Even with url overrides on, `NTFY_TOKEN` and `NTFY_EMAIL` are only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
+- **Attachments and icons:** ntfy doesn't download these links; the devices receiving the notification do, often as soon as it arrives. So the link must be reachable from them, and whoever runs the linked server learns the device's IP address and anything the agent put in the link. Only `http://` and `https://` links without embedded credentials are accepted. This applies to images found in the message too, so an agent that repeats untrusted text can attach an image from it; `attach: ""` prevents that for a call.
 - **Tokens:** prefer your client's secret input (e.g. VS Code `${input:…}`) or an environment variable over hardcoding `NTFY_TOKEN` in a config file you share.
 
 Found a vulnerability? Please report it privately through [GitHub security advisories](https://github.com/gitmotion/ntfy-me-mcp/security/advisories/new) rather than in a public issue.

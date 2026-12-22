@@ -89,6 +89,8 @@ export interface NtfyMessage {
     content_type?: string;
     actions?: Array<{ action: string; label: string; url?: string }>;
     click?: string;
+    icon?: string;
+    attachment?: { name: string; url: string };
 }
 
 /** Reads a topic through ntfy's own API, independently of the server under test. */
