@@ -760,7 +760,7 @@ AI assistants understand various ways to request message fetching:
       <td valign="top">No</td>
       <td valign="top">
         <i>Default: <code>"10m"</code></i><br/>
-        Options: <code>'10m'</code>, <code>'1h'</code>, <code>'1d'</code>, timestamp, message ID, or <code>'all'</code><br/>
+        Options: a time span (<code>'10m'</code>, <code>'1h'</code>, <code>'1d'</code>, <code>'1w'</code>), a Unix timestamp in seconds, <code>'all'</code>, or a message ID for what came after that message. ntfy v2.31.0 and newer can then also repeat other messages from the same second, so skip the ones you have already seen<br/>
         Example: <code>{ "since": "30m" }</code>
       </td>
     </tr>
@@ -803,7 +803,7 @@ Both tools return human-readable `content` for the model and a machine-readable 
 
 | Tool | Success (`structuredContent`) |
 | --- | --- |
-| `ntfy_me` | `{ "success": true, "endpoint": "https://ntfy.sh/your-topic" }` |
+| `ntfy_me` | `{ "success": true, "endpoint": "https://ntfy.sh/your-topic", "id": "xE73Iyuabi37" }`<br/>`id` is the new message's ID. Replies are the messages that `ntfy_me_fetch` lists after it |
 | `ntfy_me_fetch` | `{ "success": true, "messageCount": 1, "topics": { "your-topic": [ /* messages */ ] } }`<br/>When the server returns an empty response (no cached messages in the requested window): `{ "success": true, "topic": "your-topic", "messages": [] }`<br/>When the response contains no valid message records: `{ "success": true, "messageCount": 0, "topics": {} }` |
 
 **Invalid arguments** (a missing `title`, a malformed `topic`, an unknown `priority`, …) are rejected by the MCP SDK's schema validation before the tool runs. They come back with `isError: true` and a text-only `MCP error -32602: Input validation error: …` message that names the field and the expected format, with no `structuredContent`.

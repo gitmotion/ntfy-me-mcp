@@ -30,9 +30,12 @@ describe("ntfy_me against a real ntfy server", () => {
         });
 
         expect(result.isError).toBeFalsy();
-        expect(result.content[0].text).toBe(`Notification sent successfully to ${ntfyUrl}/${topic}!`);
         const [message, ...rest] = await pollTopic(ntfyUrl, topic);
         expect(rest).toEqual([]);
+        expect(result.content[0].text).toBe(
+            `Notification sent successfully to ${ntfyUrl}/${topic}! Message id: ${message.id}`
+        );
+        expect(result.structuredContent).toEqual({ success: true, endpoint: `${ntfyUrl}/${topic}`, id: message.id });
         expect(message).toMatchObject({
             title: "Build finished",
             message: "All checks passed",

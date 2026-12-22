@@ -101,6 +101,45 @@ describe("fetchMessages", () => {
         });
     });
 
+    // ntfy answers 400 to a time span in days (#71).
+    it.each([
+        ["1d", "24h"],
+        ["7d", "168h"],
+        ["1w", "168h"],
+        ["2D", "48h"],
+        [" 1d ", "24h"],
+        ["1d12h", "24h12h"],
+        ["1d2h30m", "24h2h30m"],
+        ["10m", "10m"],
+        ["1h30m", "1h30m"],
+        ["all", "all"],
+        ["xE73Iyuabi37", "xE73Iyuabi37"],
+        ["12d4567890ab", "12d4567890ab"], // an id that starts like a number of days
+        [1797980797, "1797980797"],
+        ["1 day", "1 day"],
+    ])("asks ntfy for since=%j as %j", async (since, sent) => {
+        mockFetch.mockResolvedValueOnce(createResponse());
+
+        await fetchMessages({ url: "https://ntfy.sh", topic: "alerts", since });
+
+        expect(new URL(String(mockFetch.mock.calls[0][0])).searchParams.get("since")).toBe(sent);
+    });
+
+    it("says what since accepts when ntfy answers 400, and only then (#71)", async () => {
+        const errorFor = async (status: number) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+            return fetchMessages({ url: "https://ntfy.sh", topic: "alerts", since: "yesterday" }).catch(
+                (error: Error) => error.message
+            );
+        };
+
+        expect(await errorFor(400)).toBe(
+            "Failed to fetch ntfy messages. Status code: 400. Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all."
+        );
+        expect(await errorFor(404)).toBe("Failed to fetch ntfy messages. Status code: 404");
+        expect(await errorFor(500)).toBe("Failed to fetch ntfy messages. Status code: 500");
+    });
+
     it("follows redirects only when told to, and explains one it didn't follow (#25)", async () => {
         mockFetch.mockResolvedValueOnce(createResponse({ text: "" }));
         await fetchMessages({ url: "https://ntfy.sh", topic: "alerts", followRedirects: true });

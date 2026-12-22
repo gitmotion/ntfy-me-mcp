@@ -1,4 +1,4 @@
-import { publishReceiptSchema } from "../schemas/publishReceipt.schema.js";
+import { NTFY_MESSAGE_ID_PATTERN, publishReceiptSchema } from "../schemas/publishReceipt.schema.js";
 import { toolHandlerConfigSchema, } from "../schemas/toolHandlerConfig.schema.js";
 import { describeError, Logger } from "./logger.js";
 import { encodeHeaderValue } from "./headers.js";
@@ -24,11 +24,13 @@ function isRedirect(status) {
 }
 const PROBABLY_DELIVERED = "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
 /**
- * Throws unless ntfy confirmed that it stored the message (#69). A 200 alone proves
- * nothing: a login page answers it too, and so does the ntfy web app after a 301, 302
- * or 303, because fetch then repeats the POST as a GET.
+ * Reads ntfy's confirmation that it stored the message, and throws if there is none
+ * (#69). A 200 alone proves nothing: a login page answers it too, and so does the ntfy
+ * web app after a 301, 302 or 303, because fetch then repeats the POST as a GET.
+ *
+ * @returns The stored message's id, or undefined if it doesn't look like one
  */
-async function assertPublished(response) {
+async function readReceipt(response) {
     const notConfirmed = "Failed to send ntfy notification: not confirmed.";
     let body;
     try {
@@ -40,9 +42,9 @@ async function assertPublished(response) {
             ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
             : `${notConfirmed} ${PROBABLY_DELIVERED}`);
     }
-    let receipt;
+    let answer;
     try {
-        receipt = JSON.parse(body);
+        answer = JSON.parse(body);
     }
     catch {
         // The start of a receipt, cut off on the way: ntfy did store the message.
@@ -51,10 +53,12 @@ async function assertPublished(response) {
         }
         // Otherwise not JSON, so not ntfy; reported below.
     }
-    if (!publishReceiptSchema.safeParse(receipt).success) {
+    const receipt = publishReceiptSchema.safeParse(answer);
+    if (!receipt.success) {
         throw new Error(`${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
             (describeRedirect(response) || NOT_NTFY_HINT));
     }
+    return NTFY_MESSAGE_ID_PATTERN.test(receipt.data.id) ? receipt.data.id : undefined;
 }
 export function createToolHandlers(config = {}) {
     const parsedConfig = toolHandlerConfigSchema.parse(config);
@@ -283,17 +287,18 @@ export function createToolHandlers(config = {}) {
                     (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "") +
                     (describeRedirect(response) && `.${describeRedirect(response)}`));
             }
-            await assertPublished(response);
+            const id = await readReceipt(response);
             return {
                 content: [
                     {
                         type: "text",
-                        text: `Notification sent successfully to ${cleanEndpoint}!`,
+                        text: `Notification sent successfully to ${cleanEndpoint}!${id ? ` Message id: ${id}` : ""}`,
                     },
                 ],
                 structuredContent: {
                     success: true,
                     endpoint: cleanEndpoint,
+                    ...(id ? { id } : {}),
                 },
             };
         }

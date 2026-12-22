@@ -31,6 +31,22 @@ function parseLine(line: string): unknown {
 }
 
 /**
+ * ntfy's time spans stop at hours, and it answers 400 to "1d" (#71). So days and weeks
+ * are sent as hours: "1d" as "24h", "1d12h" as "24h12h", which ntfy adds up.
+ */
+function toNtfySince(since: string | number): string {
+  return String(since)
+    .trim()
+    .replace(/^(\d{1,5})([dw])((?:\d+[hms])*)$/i, (_, count: string, unit: string, rest: string) =>
+      `${Number(count) * (unit.toLowerCase() === 'd' ? 24 : 7 * 24)}h${rest}`
+    );
+}
+
+// The only free text that can make ntfy answer a fetch with 400.
+const SINCE_HINT =
+  ". Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all.";
+
+/**
  * Fetches cached messages from an ntfy server
  * 
  * @param options Configuration options for the fetch operation
@@ -56,7 +72,7 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
     endpoint.searchParams.set('poll', '1');
 
     if (parsedOptions.since !== undefined && parsedOptions.since !== null) {
-      endpoint.searchParams.set('since', String(parsedOptions.since));
+      endpoint.searchParams.set('since', toNtfySince(parsedOptions.since));
     }
 
     // Prepare headers
@@ -131,7 +147,8 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
         (!parsedOptions.followRedirects && response.status >= 300 && response.status < 400
           ? REDIRECT_NOT_FOLLOWED_HINT
           : '') +
-        (describeRedirect(response) && `.${describeRedirect(response)}`)
+        (describeRedirect(response) && `.${describeRedirect(response)}`) +
+        (response.status === 400 ? SINCE_HINT : '')
       );
     }
 
