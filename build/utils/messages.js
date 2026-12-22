@@ -1,9 +1,9 @@
 import { encodeHeaderValue } from './headers.js';
-import { Logger } from './logger.js';
+import { describeError, Logger } from './logger.js';
 import { messageDataSchema, } from '../schemas/messageData.schema.js';
 import { ntfyEventSchema } from '../schemas/publishReceipt.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
-import { NOT_NTFY_HINT, REDIRECT_FOLLOWED_HINT, REDIRECT_NOT_FOLLOWED_HINT, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
+import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, TOKEN_LOST_ON_REDIRECT_HINT, describeRedirect, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
 /** The parsed line, or undefined if it isn't JSON. */
 function parseLine(line) {
@@ -93,30 +93,35 @@ export async function fetchMessages(options) {
             // Handle authentication errors
             if (response.status === 401 || response.status === 403) {
                 throw new Error('Authentication failed when fetching messages. ' +
-                    `This ntfy topic requires an access token.` +
-                    (response.redirected ? REDIRECT_FOLLOWED_HINT : ''));
+                    (response.redirected ? TOKEN_LOST_ON_REDIRECT_HINT.trim() : 'This ntfy topic requires an access token.'));
             }
             // Handle other errors
             throw new Error(`Failed to fetch ntfy messages. Status code: ${response.status}` +
                 (!parsedOptions.followRedirects && response.status >= 300 && response.status < 400
                     ? REDIRECT_NOT_FOLLOWED_HINT
                     : '') +
-                (response.redirected ? `.${REDIRECT_FOLLOWED_HINT}` : ''));
+                (describeRedirect(response) && `.${describeRedirect(response)}`));
         }
         // Get the raw response data
-        const rawResponse = await response.text();
-        if (!rawResponse)
-            return null;
+        const rawResponse = await response.text().catch((error) => {
+            logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
+            throw new Error('Failed to fetch ntfy messages: the connection broke before the whole answer arrived. Try again.');
+        });
         // Process the response as line-delimited JSON
         const lines = rawResponse
             .split('\n')
             .filter((line) => line.trim().length > 0)
             .map(parseLine);
-        // A login page or another server's answer is not an empty topic (#69).
-        if (lines.length > 0 && !lines.some((line) => ntfyEventSchema.safeParse(line).success)) {
-            throw new Error('Failed to fetch ntfy messages: not an answer from ntfy.' +
-                (response.redirected ? REDIRECT_FOLLOWED_HINT : NOT_NTFY_HINT));
+        // Another server's answer, e.g. a login page, is not an empty topic (#69). ntfy
+        // names the format even when there is nothing to send.
+        const isFromNtfy = lines.length > 0
+            ? lines.some((line) => ntfyEventSchema.safeParse(line).success)
+            : response.headers.get('content-type')?.includes('ndjson');
+        if (!isFromNtfy) {
+            throw new Error('Failed to fetch ntfy messages: not an answer from ntfy.' + (describeRedirect(response) || NOT_NTFY_HINT));
         }
+        if (lines.length === 0)
+            return null;
         const messageData = lines
             .map((parsedLine) => {
             if (parsedLine === undefined) {

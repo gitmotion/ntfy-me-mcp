@@ -76,9 +76,19 @@ export function parseServerUrl(url: string): string {
 export const REDIRECT_NOT_FOLLOWED_HINT =
     ". The server redirects, which isn't followed for a per-call url. Use the server's final address.";
 
-/** Added to an error when a redirect was followed and led to it (#69). */
-export const REDIRECT_FOLLOWED_HINT =
+const REDIRECT_FOLLOWED_HINT =
     " The server redirected the request: set NTFY_URL to its final address, for example https:// instead of http://. If it redirects to a login page, ntfy must be reachable without that login.";
+
+/**
+ * What to add to an error when fetch followed a redirect to get there (#69). Nothing
+ * for a status the redirect can't have caused: a size, rate or server problem.
+ */
+export function describeRedirect({ redirected, status }: { redirected: boolean; status: number }): string {
+    return redirected && status !== 413 && status !== 429 && status < 500 ? REDIRECT_FOLLOWED_HINT : "";
+}
+
+/** Replaces the token advice when a redirect was followed: fetch drops the token there. */
+export const TOKEN_LOST_ON_REDIRECT_HINT = ` An access token isn't passed on to another address.${REDIRECT_FOLLOWED_HINT}`;
 
 /** Added to an error when the answer didn't come from ntfy (#69). */
 export const NOT_NTFY_HINT =
@@ -317,6 +327,16 @@ function getNetworkErrorCode(error: unknown): string | undefined {
     return typeof code === "string" && ERROR_CODE_PATTERN.test(code) ? code : undefined;
 }
 
+/** Native `fetch` gives up after 20 redirects, without an error code. */
+function isRedirectLoop(error: unknown): boolean {
+    return (
+        error instanceof TypeError &&
+        error.message === "fetch failed" &&
+        error.cause instanceof Error &&
+        error.cause.message === "redirect count exceeded"
+    );
+}
+
 /**
  * Sanitizes an error message to prevent prompt injection via reflected input.
  * Truncates the message and removes any potential instruction overrides.
@@ -334,6 +354,10 @@ export function sanitizeErrorMessage(
         return isConnectPhaseError(networkErrorCode)
             ? `${fallbackMessage}: could not connect to the ntfy server (${networkErrorCode})`
             : `${fallbackMessage}: the request to the ntfy server failed (${networkErrorCode})`;
+    }
+
+    if (isRedirectLoop(error)) {
+        return `${fallbackMessage}: the server keeps redirecting.${REDIRECT_FOLLOWED_HINT}`;
     }
 
     if (error instanceof Error) {
@@ -359,7 +383,8 @@ export function sanitizeErrorMessage(
             error.message.startsWith("Failed to send ntfy notification. Status code:") ||
             error.message.startsWith("Failed to send ntfy notification: not confirmed.") ||
             error.message.startsWith("Failed to fetch ntfy messages. Status code:") ||
-            error.message.startsWith("Failed to fetch ntfy messages: not an answer from ntfy.")
+            error.message.startsWith("Failed to fetch ntfy messages: not an answer from ntfy.") ||
+            error.message.startsWith("Failed to fetch ntfy messages: the connection broke")
         ) {
             return error.message;
         }

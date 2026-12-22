@@ -10,16 +10,19 @@ function createResponse({
     status = 200,
     text = "",
     redirected = false,
+    contentType = "application/x-ndjson; charset=utf-8",
 }: {
     ok?: boolean;
     status?: number;
     text?: string;
     redirected?: boolean;
+    contentType?: string;
 } = {}): Response {
     return {
         ok,
         status,
         redirected,
+        headers: new Headers(contentType ? { "content-type": contentType } : {}),
         text: vi.fn().mockResolvedValue(text),
     } as unknown as Response;
 }
@@ -187,21 +190,47 @@ describe("fetchMessages", () => {
         "null",
         "<html>\n42\n{}\n</html>",
         '{"id":"","event":"message"}',
+        '{"id":"1"}',
+        '{"event":"message"}',
     ])(
         "fails on an answer that isn't from ntfy, instead of reporting an empty topic: %j (#69)",
         async (text) => {
             mockFetch.mockResolvedValueOnce(createResponse({ text }));
 
             await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts" })).rejects.toThrow(
-                "Failed to fetch ntfy messages: not an answer from ntfy."
+                new Error(
+                    "Failed to fetch ntfy messages: not an answer from ntfy. Check that the server address (NTFY_URL, or url if you passed one) is an ntfy server."
+                )
             );
         }
     );
 
-    it("treats an answer with only blank lines as an empty topic", async () => {
-        mockFetch.mockResolvedValueOnce(createResponse({ text: " \n\n" }));
+    it.each(["", " \n\n"])("takes %j for an empty topic only if ntfy sent it (#69)", async (text) => {
+        const options = { url: "https://ntfy.sh", topic: "alerts" };
+        mockFetch.mockResolvedValueOnce(createResponse({ text }));
+        await expect(fetchMessages(options)).resolves.toBeNull();
 
-        await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts" })).resolves.toEqual({});
+        for (const contentType of ["text/html", ""]) {
+            mockFetch.mockResolvedValueOnce(createResponse({ text, contentType }));
+            await expect(fetchMessages(options)).rejects.toThrow("not an answer from ntfy.");
+        }
+    });
+
+    it("accepts an answer that only says a message was deleted", async () => {
+        const text = JSON.stringify({ id: "a", time: 1, event: "message_delete", topic: "alerts" });
+        mockFetch.mockResolvedValueOnce(createResponse({ text }));
+
+        const result = await fetchMessages({ url: "https://ntfy.sh", topic: "alerts" });
+        expect(result?.alerts).toHaveLength(1);
+    });
+
+    it("says the connection broke, instead of failing without a reason (#69)", async () => {
+        const broken = { ...createResponse(), text: () => Promise.reject(new TypeError("terminated")) } as Response;
+        mockFetch.mockResolvedValueOnce(broken);
+
+        await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts" })).rejects.toThrow(
+            "Failed to fetch ntfy messages: the connection broke before the whole answer arrived. Try again."
+        );
     });
 
     it.each([
@@ -217,7 +246,7 @@ describe("fetchMessages", () => {
 
         expect(String(redirected).startsWith(start)).toBe(true);
         expect(redirected).toContain("set NTFY_URL to its final address");
-        expect(direct).not.toContain("redirected");
+        expect(direct).not.toContain("redirect");
     });
 
     it("skips invalid JSON lines and keeps valid messages", async () => {

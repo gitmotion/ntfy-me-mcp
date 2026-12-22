@@ -7,7 +7,7 @@ import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
-import { NTFY_MESSAGE_SIZE_LIMIT, NOT_NTFY_HINT, REDIRECT_FOLLOWED_HINT, REDIRECT_NOT_FOLLOWED_HINT, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
+import { NTFY_MESSAGE_SIZE_LIMIT, NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, TOKEN_LOST_ON_REDIRECT_HINT, describeRedirect, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
 const logger = Logger.getInstance();
 // Normalizes a URL for the "is this the configured server?" warning check
 // (case of scheme/host, default ports, trailing slashes).
@@ -22,6 +22,7 @@ function normalizeUrlForComparison(value) {
 function isRedirect(status) {
     return status >= 300 && status < 400;
 }
+const PROBABLY_DELIVERED = "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
 /**
  * Throws unless ntfy confirmed that it stored the message (#69). A 200 alone proves
  * nothing: a login page answers it too, and so does the ntfy web app after a 301, 302
@@ -35,18 +36,24 @@ async function assertPublished(response) {
     }
     catch (error) {
         logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
-        throw new Error(`${notConfirmed} The connection broke before ntfy's answer arrived, so it was probably delivered. Don't send it again without checking.`);
+        throw new Error(response.redirected
+            ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered.${describeRedirect(response)}`
+            : `${notConfirmed} ${PROBABLY_DELIVERED}`);
     }
     let receipt;
     try {
         receipt = JSON.parse(body);
     }
     catch {
-        // not JSON, so not ntfy; reported below
+        // The start of a receipt, cut off on the way: ntfy did store the message.
+        if (body.startsWith('{"id":"')) {
+            throw new Error(`${notConfirmed} ${PROBABLY_DELIVERED}`);
+        }
+        // Otherwise not JSON, so not ntfy; reported below.
     }
     if (!publishReceiptSchema.safeParse(receipt).success) {
         throw new Error(`${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
-            (response.redirected ? REDIRECT_FOLLOWED_HINT : NOT_NTFY_HINT));
+            (describeRedirect(response) || NOT_NTFY_HINT));
     }
 }
 export function createToolHandlers(config = {}) {
@@ -268,15 +275,15 @@ export function createToolHandlers(config = {}) {
                     throw new Error("Authentication failed when sending notification. " +
                         (withheldDefaultToken
                             ? WITHHELD_TOKEN_HINT
-                            : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
-                                "or set the NTFY_TOKEN environment variable.") +
-                        // fetch drops the token when a redirect leaves the origin.
-                        (response.redirected ? REDIRECT_FOLLOWED_HINT : ""));
+                            : response.redirected
+                                ? TOKEN_LOST_ON_REDIRECT_HINT.trim()
+                                : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
+                                    "or set the NTFY_TOKEN environment variable."));
                 }
                 throw new Error(`Failed to send ntfy notification. Status code: ${response.status}` +
                     (emailRecipient ? describeEmailFailure(response.status) : "") +
                     (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "") +
-                    (response.redirected ? `.${REDIRECT_FOLLOWED_HINT}` : ""));
+                    (describeRedirect(response) && `.${describeRedirect(response)}`));
             }
             await assertPublished(response);
             return {

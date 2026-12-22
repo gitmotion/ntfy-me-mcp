@@ -271,19 +271,42 @@ describe("createToolHandlers", () => {
             expect(redirected.startsWith(start)).toBe(true);
             expect(redirected).toContain("set NTFY_URL to its final address");
             expect(direct).not.toContain("redirect");
+            // The token was dropped on the way, so asking for one would mislead.
+            expect(redirected).not.toContain("NTFY_TOKEN");
         });
 
-        it("warns against sending again when the connection breaks before the confirmation", async () => {
+        it.each([413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: ${status}`
+            );
+        });
+
+        it.each([
+            ["breaks", { text: () => Promise.reject(new TypeError("terminated")) }],
+            ["cuts the receipt short", { text: () => Promise.resolve(RECEIPT.slice(0, 20)) }],
+        ])("warns against sending again when the connection %s", async (_name, answer) => {
             const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
-            const broken = { ...createResponse(), text: () => Promise.reject(new TypeError("terminated")) } as Response;
-            mockFetch.mockResolvedValueOnce(broken);
+            mockFetch.mockResolvedValueOnce({ ...createResponse(), ...answer } as Response);
 
             const result = await buildHandlers().handleNotifyTool(notify);
 
             expect(result.isError).toBe(true);
             expect(result.structuredContent.error).toBe(
-                "Failed to send ntfy notification: not confirmed. The connection broke before ntfy's answer arrived, so it was probably delivered. Don't send it again without checking."
+                "Failed to send ntfy notification: not confirmed. The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again."
             );
+            errorSpy.mockRestore();
+        });
+
+        it("doesn't claim delivery when a redirected connection breaks", async () => {
+            const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
+            const text = () => Promise.reject(new TypeError("terminated"));
+            mockFetch.mockResolvedValueOnce({ ...createResponse({ redirected: true }), text } as Response);
+
+            const { error } = (await buildHandlers().handleNotifyTool(notify)).structuredContent;
+
+            expect(error).toContain("it may or may not have been delivered. The server redirected the request:");
             errorSpy.mockRestore();
         });
 

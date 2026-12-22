@@ -274,6 +274,7 @@ describe("sanitizeErrorMessage", () => {
         "Invalid attach url: only http:// and https:// links are supported.",
         "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy.",
         "Failed to fetch ntfy messages: not an answer from ntfy. Check the address.",
+        "Failed to fetch ntfy messages: the connection broke before the whole answer arrived. Try again.",
         "Invalid attach url: links with embedded credentials are not supported.",
         "Invalid icon url: only http:// and https:// links are supported.",
         "Invalid icon url: links with embedded credentials are not supported.",
