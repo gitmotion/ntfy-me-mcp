@@ -15,6 +15,7 @@ import { parseBooleanEnv, parseTopicAllowlist } from "./utils/env.js";
 import {
   hasUnresolvedPlaceholder,
   isUnresolvedInputReference,
+  parseEmailRecipient,
   validateStartupConfig,
 } from "./utils/validation.js";
 import { createToolHandlers } from "./utils/toolHandlers.js";
@@ -55,7 +56,6 @@ const NTFY_ALLOW_TOPIC_OVERRIDE = parseBooleanEnv(
 const NTFY_ALLOW_URL_OVERRIDE = parseBooleanEnv(
   process.env.NTFY_ALLOW_URL_OVERRIDE
 );
-const NTFY_EMAIL = process.env.NTFY_EMAIL?.trim();
 const NTFY_EMAIL_DEFAULT = parseBooleanEnv(process.env.NTFY_EMAIL_DEFAULT);
 
 async function initializeServer() {
@@ -136,15 +136,25 @@ async function initializeServer() {
       : `Server locked to NTFY_URL (${NTFY_URL}). Set NTFY_ALLOW_URL_OVERRIDE=true to let tools choose a server.`
   );
 
-  if (NTFY_EMAIL) {
+  // NTFY_EMAIL (#25): the only address notifications can be emailed to. Never
+  // logged, and checked here because ntfy drops the whole notification when it
+  // rejects the address.
+  let emailRecipient: string | undefined;
+  try {
+    emailRecipient = parseEmailRecipient(process.env.NTFY_EMAIL);
+  } catch (error) {
+    logger.error(`${error instanceof Error ? error.message : "Invalid NTFY_EMAIL."} Exiting.`);
+    process.exit(1);
+  }
+  if (NTFY_EMAIL_DEFAULT && !emailRecipient) {
+    logger.error("NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL, the address to email. Exiting.");
+    process.exit(1);
+  }
+  if (emailRecipient) {
     logger.info(
-      `Email notifications configured (NTFY_EMAIL).${
-        NTFY_EMAIL_DEFAULT ? " Defaulting all notifications to email (NTFY_EMAIL_DEFAULT=true)." : ""
-      }`
-    );
-  } else if (NTFY_EMAIL_DEFAULT) {
-    logger.warn(
-      "NTFY_EMAIL_DEFAULT=true is set, but NTFY_EMAIL is not configured. Notifications will fail unless email: false is specified."
+      NTFY_EMAIL_DEFAULT
+        ? "Every notification is also emailed to NTFY_EMAIL (NTFY_EMAIL_DEFAULT=true) unless a call sets email: false."
+        : "Email enabled: tools can ask for a notification to be emailed to NTFY_EMAIL."
     );
   }
 
@@ -152,8 +162,8 @@ async function initializeServer() {
     getDefaultTopic: () => NTFY_TOPIC,
     getDefaultUrl: () => NTFY_URL,
     getDefaultToken: () => NTFY_TOKEN,
-    getDefaultEmail: () => NTFY_EMAIL,
-    getEmailDefault: () => NTFY_EMAIL_DEFAULT,
+    getDefaultEmail: () => emailRecipient,
+    emailByDefault: NTFY_EMAIL_DEFAULT,
     ...destinationPolicy,
   });
 

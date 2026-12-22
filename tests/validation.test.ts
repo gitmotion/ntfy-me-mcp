@@ -7,6 +7,7 @@ import {
     isUnresolvedInputReference,
     validateNtfyTopic,
     validateNtfyUrl,
+    parseEmailRecipient,
     validateStartupConfig,
     sanitizeErrorMessage,
     validateActionUrl,
@@ -173,7 +174,7 @@ describe("validateClickUrl (#26)", () => {
 
 describe("sanitizeErrorMessage", () => {
     it("passes through Invalid email configuration: messages", () => {
-        const message = "Invalid email configuration: email notification was requested, but NTFY_EMAIL is not configured.";
+        const message = "Invalid email configuration: email is only available on the NTFY_URL server.";
         expect(sanitizeErrorMessage(new Error(message), "fallback")).toBe(message);
     });
 
@@ -440,6 +441,43 @@ describe("isSameOrigin", () => {
     it("returns false when either value is not a valid URL", () => {
         expect(isSameOrigin("not a url", "https://ntfy.sh")).toBe(false);
         expect(isSameOrigin("https://ntfy.sh", "")).toBe(false);
+    });
+});
+
+describe("parseEmailRecipient (#25)", () => {
+    it.each([
+        ["user@example.com", "user@example.com"],
+        ["  user@example.com  ", "user@example.com"],
+        ["andré@example.com", "andré@example.com"],
+        ["yes", "yes"],
+        ["TRUE", "yes"],
+        ["1", "yes"],
+    ])("accepts %j", (value, expected) => {
+        expect(parseEmailRecipient(value)).toBe(expected);
+    });
+
+    it.each([undefined, "", "   "])("treats %j as unset", (value) => {
+        expect(parseEmailRecipient(value)).toBeUndefined();
+    });
+
+    // ntfy answers 400 to these and drops the notification.
+    it.each([
+        "Alice <alice@example.com>",
+        "<alice@example.com>",
+        "alice@example.com,bob@example.com",
+        "alice@example.com;bob@example.com",
+        "alice@example.com\nbob@example.com",
+        "alice",
+        "no",
+        "${NTFY_EMAIL}",
+        "${input:user@host}",
+    ])("rejects %j without echoing it", (value) => {
+        expect(() => parseEmailRecipient(value)).toThrow(/^Invalid NTFY_EMAIL: set one plain email address \(user@example\.com\), or "yes"/);
+        try {
+            parseEmailRecipient(value);
+        } catch (error) {
+            expect((error as Error).message).not.toContain("alice");
+        }
     });
 });
 

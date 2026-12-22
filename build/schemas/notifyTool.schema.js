@@ -31,7 +31,7 @@ export const notifyToolInputSchema = z.object({
     email: z
         .boolean()
         .optional()
-        .describe("Optional flag to also forward this notification to email (recipient configured via NTFY_EMAIL on the server)"),
+        .describe("Set to true to also email this notification to the address the server operator configured, or false to skip the email when it is on by default. Omit to use the operator's default"),
 });
 /**
  * Builds the ntfy_me input schema for the server's destination policy.

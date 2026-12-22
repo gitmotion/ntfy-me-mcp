@@ -279,6 +279,41 @@ export function sanitizeErrorMessage(
     return fallbackMessage;
 }
 
+// ntfy's own check on X-Email, plus no angle brackets. It takes one bare address:
+// ntfy answers 400 to "Name <address>" and to a list, and drops the notification.
+const EMAIL_ADDRESS_PATTERN = /^[^\s,;<>]+@[^\s,;<>]+$/;
+
+/** Values ntfy reads as "the account's own verified address". */
+const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
+
+/**
+ * Validates NTFY_EMAIL (#25): one bare email address, or yes/true/1 for the ntfy
+ * account's verified address. The message is fixed, so the address is never
+ * echoed into logs.
+ *
+ * @param value The raw NTFY_EMAIL value
+ * @returns The recipient to send as X-Email, or undefined when unset or blank
+ * @throws Error starting with "Invalid NTFY_EMAIL:" when ntfy would reject it
+ */
+export function parseEmailRecipient(value?: string): string | undefined {
+    const recipient = value?.trim();
+    if (!recipient) {
+        return undefined;
+    }
+
+    if (ACCOUNT_EMAIL_VALUES.has(recipient.toLowerCase())) {
+        return "yes";
+    }
+
+    if (hasUnresolvedPlaceholder(recipient) || !EMAIL_ADDRESS_PATTERN.test(recipient)) {
+        throw new Error(
+            'Invalid NTFY_EMAIL: set one plain email address (user@example.com), or "yes" for your ntfy account\'s verified address.'
+        );
+    }
+
+    return recipient;
+}
+
 const ACCESS_TOKEN_PATTERN = /^[\x21-\x7e]+$/;
 
 /**

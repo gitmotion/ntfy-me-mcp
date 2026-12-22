@@ -323,153 +323,113 @@ describe("createToolHandlers", () => {
     });
 
     describe("email forwarding (#25)", () => {
-        it("attaches X-Email header when email: true and NTFY_EMAIL is configured", async () => {
+        const notify = { title: "T", message: "m", priority: "default" as const };
+        const sentHeaders = () => mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+
+        it.each([
+            ["email: true", { email: true }, {}],
+            ["emailByDefault", {}, { emailByDefault: true }],
+        ])("sends X-Email to the configured recipient with %s", async (_name, args, config) => {
             mockFetch.mockResolvedValueOnce(createResponse());
 
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => "alice@example.com",
-            });
-            await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-                email: true,
-            });
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            const result = await handleNotifyTool({ ...notify, ...args });
 
-            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
-            expect(headers["X-Email"]).toBe("alice@example.com");
+            expect(result.isError).toBeUndefined();
+            expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
         });
 
-        it("supports 'yes' as NTFY_EMAIL for account verified email", async () => {
+        it.each([
+            ["email is omitted", {}, {}],
+            ["email: false overrides emailByDefault", { email: false }, { emailByDefault: true }],
+        ])("sends no X-Email when %s", async (_name, args, config) => {
             mockFetch.mockResolvedValueOnce(createResponse());
 
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => "yes",
-            });
-            await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-                email: true,
-            });
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            await handleNotifyTool({ ...notify, ...args });
 
-            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
-            expect(headers["X-Email"]).toBe("yes");
+            expect(sentHeaders()).not.toHaveProperty("X-Email");
         });
 
-        it("encodes non-ASCII in NTFY_EMAIL using RFC 2047", async () => {
+        it("encodes a non-ASCII address like other header values (#18)", async () => {
             mockFetch.mockResolvedValueOnce(createResponse());
 
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => "André <andre@example.com>",
-            });
-            await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-                email: true,
-            });
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "andré@example.com" });
+            await handleNotifyTool({ ...notify, email: true });
 
-            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
-            expect(headers["X-Email"]).toMatch(/^=\?UTF-8\?B\?[A-Za-z0-9+/=]*\?=$/);
+            expect(sentHeaders()["X-Email"]).toBe(
+                `=?UTF-8?B?${Buffer.from("andré@example.com").toString("base64")}?=`
+            );
         });
 
-        it("forwards to email when NTFY_EMAIL_DEFAULT=true without explicit email parameter", async () => {
-            mockFetch.mockResolvedValueOnce(createResponse());
+        it("fails without sending when email is requested but no recipient is configured", async () => {
+            vi.stubEnv("NTFY_EMAIL", "from-process-env@example.com");
+            try {
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({ ...notify, email: true });
 
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => "alerts@example.com",
-                getEmailDefault: () => true,
-            });
-            await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-            });
-
-            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
-            expect(headers["X-Email"]).toBe("alerts@example.com");
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent).toEqual({
+                    success: false,
+                    error: "Invalid email configuration: email was requested, but NTFY_EMAIL is not configured. Nothing was sent; send again without email.",
+                });
+                expect(mockFetch).not.toHaveBeenCalled();
+            } finally {
+                vi.unstubAllEnvs();
+            }
         });
 
-        it("does not attach X-Email when email: false even if NTFY_EMAIL_DEFAULT=true", async () => {
-            mockFetch.mockResolvedValueOnce(createResponse());
+        describe("on a server other than NTFY_URL", () => {
+            const elsewhere = { ...notify, url: "https://other.example.com" };
+            const config = { getDefaultEmail: () => "alice@example.com", allowUrlOverride: true };
 
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => "alerts@example.com",
-                getEmailDefault: () => true,
-            });
-            await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-                email: false,
+            it("refuses email: true without contacting that server", async () => {
+                const { handleNotifyTool } = buildHandlers(config);
+                const result = await handleNotifyTool({ ...elsewhere, email: true });
+
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent.error).toBe(
+                    "Invalid email configuration: email is only available on the NTFY_URL server. Nothing was sent; send again without email."
+                );
+                expect(mockFetch).not.toHaveBeenCalled();
             });
 
-            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
-            expect(headers).not.toHaveProperty("X-Email");
+            it("sends without the address when email is only on by default", async () => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers({ ...config, emailByDefault: true });
+                const result = await handleNotifyTool(elsewhere);
+
+                expect(result.isError).toBeUndefined();
+                expect(mockFetch.mock.calls[0][0]).toBe("https://other.example.com/default_topic");
+                expect(JSON.stringify(sentHeaders())).not.toContain("alice@example.com");
+                expect(sentHeaders()).not.toHaveProperty("X-Email");
+            });
+
+            it("still emails when the per-call url is the NTFY_URL server", async () => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers(config);
+                await handleNotifyTool({ ...notify, url: "https://ntfy.sh/", email: true });
+
+                expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
+            });
         });
 
-        it("does not attach X-Email when email is undefined and NTFY_EMAIL_DEFAULT is false", async () => {
-            mockFetch.mockResolvedValueOnce(createResponse());
+        it.each([
+            [400, true, true],
+            [429, true, true],
+            [500, true, false],
+            [400, false, false],
+        ])("on a %i with email: %s, mentions the email: %s", async (status, email, mentioned) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
 
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => "alerts@example.com",
-                getEmailDefault: () => false,
-            });
-            await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-            });
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
+            const { error } = (await handleNotifyTool({ ...notify, email })).structuredContent;
 
-            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
-            expect(headers).not.toHaveProperty("X-Email");
-        });
-
-        it("returns validation error when email: true is requested but NTFY_EMAIL is unset", async () => {
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => undefined,
-            });
-            const result = await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-                email: true,
-            });
-
-            expect(result.isError).toBe(true);
-            expect(result.structuredContent).toEqual({
-                success: false,
-                error: "Invalid email configuration: email notification was requested, but NTFY_EMAIL is not configured.",
-            });
-            expect(mockFetch).not.toHaveBeenCalled();
-        });
-
-        it("returns validation error when NTFY_EMAIL_DEFAULT=true but NTFY_EMAIL is unset and email is not false", async () => {
-            const { handleNotifyTool } = buildHandlers({
-                getDefaultEmail: () => undefined,
-                getEmailDefault: () => true,
-            });
-            const result = await handleNotifyTool({
-                title: "T",
-                message: "m",
-                topic: undefined,
-                priority: "default",
-            });
-
-            expect(result.isError).toBe(true);
-            expect(result.structuredContent).toEqual({
-                success: false,
-                error: "Invalid email configuration: email notification was requested, but NTFY_EMAIL is not configured.",
-            });
-            expect(mockFetch).not.toHaveBeenCalled();
+            expect(error).toContain(`Failed to send ntfy notification. Status code: ${status}`);
+            expect(error?.includes("Send again with email: false")).toBe(mentioned);
+            expect(error).not.toContain("alice@example.com");
         });
     });
 

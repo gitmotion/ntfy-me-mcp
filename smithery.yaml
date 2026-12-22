@@ -31,6 +31,14 @@ startCommand:
         type: boolean
         default: false
         description: Let the agent send to a server other than the configured url
+      email:
+        type: string
+        default: ""
+        description: Address notifications can also be emailed to, or "yes" for your ntfy account's verified address
+      emailDefault:
+        type: boolean
+        default: false
+        description: Email every notification unless a call opts out (needs email)
   commandFunction:
     # A JS function that produces the CLI command based on the given config to start the MCP on stdio.
     |-
@@ -43,7 +51,9 @@ startCommand:
         config.token ? { NTFY_TOKEN: config.token } : {},
         config.topicsAllowlist ? { NTFY_TOPICS_ALLOWLIST: config.topicsAllowlist } : {},
         config.allowTopicOverride === true ? { NTFY_ALLOW_TOPIC_OVERRIDE: 'true' } : {},
-        config.allowUrlOverride === true ? { NTFY_ALLOW_URL_OVERRIDE: 'true' } : {}
+        config.allowUrlOverride === true ? { NTFY_ALLOW_URL_OVERRIDE: 'true' } : {},
+        config.email ? { NTFY_EMAIL: config.email } : {},
+        config.emailDefault === true ? { NTFY_EMAIL_DEFAULT: 'true' } : {}
       )
     })
   exampleConfig:

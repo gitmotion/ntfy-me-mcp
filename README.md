@@ -71,7 +71,7 @@ The server includes intelligent features like automatic URL detection for creati
 - 📄 **Intelligent Markdown**: Auto-detects and enables markdown formatting when present
 - 🔒 **Secure**: Optional authentication with access tokens
 - 🔑 **Input Masking**: Securely store your ntfy token in your vs config!
-- 📨 **Email Forwarding**: Forward notifications to email via `NTFY_EMAIL` (requires ntfy email server configuration)
+- 📨 **Email**: Also send notifications to your email address (needs an ntfy server with email enabled)
 - 🌐 **Self-hosted Support**: Works with both ntfy.sh and self-hosted ntfy instances
 
 #### Coming soon...
@@ -409,17 +409,16 @@ Create a `.env` file by copying the example: `cp .env.example .env` — see [`.e
 | `NTFY_ALLOW_TOPIC_OVERRIDE` | No | `false` | Set to `true` to let the agent choose a per-call `topic`. When off (the default), the `topic` parameter isn't offered to the agent and every notification and fetch uses `NTFY_TOPIC` |
 | `NTFY_TOPICS_ALLOWLIST` | No | — | Comma-separated topics you subscribe to, e.g. `alerts,builds,deploys`. When set, the agent may send to or fetch from `NTFY_TOPIC` or one of these topics, and no other topic. The `topic` parameter is offered as a list of exactly those topics. Takes precedence over `NTFY_ALLOW_TOPIC_OVERRIDE`. An invalid entry, or a value that lists no topics (e.g. `,`), stops the server at startup |
 | `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | Set to `true` to let the agent choose a per-call server `url`. When off (the default), the `url` parameter isn't offered and every request goes to `NTFY_URL`. Even when on, `NTFY_TOKEN` is only sent to `NTFY_URL` |
-| `NTFY_EMAIL` | No | — | Recipient email address (e.g. `user@example.com`), or `yes` for the account's primary verified address on an authenticated ntfy server (forwarded via ntfy's `X-Email` header). Required when `email: true` is requested |
-| `NTFY_EMAIL_DEFAULT` | No | `false` | Set to `true` to automatically forward every notification to `NTFY_EMAIL` without requiring the agent to pass `email: true` (can still be opted out per-call with `email: false`) |
+| `NTFY_EMAIL` | No | — | The address notifications can also be emailed to: one plain address (`user@example.com`), or `yes` for your ntfy account's verified address (needs `NTFY_TOKEN`). The agent can ask for an email but never choose the address. An invalid value stops the server at startup. See [Email](#email) |
+| `NTFY_EMAIL_DEFAULT` | No | `false` | Set to `true` to email every notification unless a call passes `email: false`. Needs `NTFY_EMAIL`: without it the server stops at startup |
 
-### Email Notifications
+### Email
 
-ntfy supports forwarding published notifications to an email address via the [`X-Email`](https://docs.ntfy.sh/publish/#e-mail-notifications) header. To prevent prompt-injected agents from sending messages to arbitrary email addresses, the destination email address is controlled strictly by the server operator via the `NTFY_EMAIL` environment variable.
+ntfy can also [email a notification](https://docs.ntfy.sh/publish/#e-mail-notifications). Set `NTFY_EMAIL`, and the agent can ask for it with `email: true`; or set `NTFY_EMAIL_DEFAULT=true` to email everything.
 
-- **Account verified email:** If your ntfy server has user accounts enabled, set `NTFY_EMAIL=yes` to send to your account's primary verified email address.
-- **Explicit email address:** Set `NTFY_EMAIL=your-email@example.com` to deliver notifications to a specific inbox.
-- **Automatic forwarding:** Set `NTFY_EMAIL_DEFAULT=true` if you want all notifications forwarded to email by default.
-- **Self-hosted note:** Self-hosted ntfy servers must have SMTP sender settings (`smtp-sender-*`) configured. Public `ntfy.sh` has daily email quotas.
+- **The address is yours, not the agent's.** It only comes from `NTFY_EMAIL`, so a prompt-injected agent can't send mail to anyone else. It's never logged, and it's only sent to the `NTFY_URL` server: with `NTFY_ALLOW_URL_OVERRIDE=true`, a notification to another server is never emailed.
+- **Your ntfy server must have email enabled.** Self-hosted servers need the [`smtp-sender-*` settings](https://docs.ntfy.sh/config/#e-mail-notifications). ntfy.sh limits how many emails you can send per day.
+- **If the server refuses the email, it drops the whole notification**, not just the email. The tool then returns an error that suggests sending again with `email: false`.
 
 ### Authentication
 
@@ -647,9 +646,9 @@ TypeScript typing.",
     </tr>
     <tr>
       <td valign="top"><code>email</code></td>
-      <td valign="top">Boolean flag to forward this notification to email via ntfy's <a href="https://docs.ntfy.sh/publish/#e-mail-notifications">X-Email</a> header. The recipient address is configured on the server via <code>NTFY_EMAIL</code>. If requested when <code>NTFY_EMAIL</code> is unset, the call fails with a validation error. Can be explicitly set to <code>false</code> to opt out when <code>NTFY_EMAIL_DEFAULT=true</code></td>
+      <td valign="top"><code>true</code> also emails this notification to the address set in <code>NTFY_EMAIL</code>; <code>false</code> skips the email when <code>NTFY_EMAIL_DEFAULT=true</code>. If <code>NTFY_EMAIL</code> isn't set, <code>true</code> returns an error and nothing is sent. See <a href="#email">Email</a></td>
       <td valign="top">No</td>
-      <td valign="top"><i>Default: <code>NTFY_EMAIL_DEFAULT</code> (false)</i><br/><br/><code>{ "email": true }</code></td>
+      <td valign="top"><i>Default: <code>NTFY_EMAIL_DEFAULT</code></i><br/><br/><code>{ "email": true }</code></td>
     </tr>
   </tbody>
 </table>
@@ -804,7 +803,7 @@ ntfy-me-mcp treats every tool argument as untrusted, because it comes from a mod
 - **Destination control:** by default, every notification and fetch goes to `NTFY_TOPIC` on `NTFY_URL`. The agent is never offered the `topic` or `url` parameters, so a prompt-injected call can't send your messages, or your topic name (which is effectively a password on public ntfy.sh), anywhere else (see [#21](https://github.com/gitmotion/ntfy-me-mcp/issues/21)).
   - `NTFY_TOPICS_ALLOWLIST=alerts,builds` lets the agent choose among the topics you actually subscribe to, plus `NTFY_TOPIC`, and no other topic (see [#34](https://github.com/gitmotion/ntfy-me-mcp/issues/34)). Any other topic is rejected before a request is made, with no silent fallback. These topic names, **including `NTFY_TOPIC`**, appear in the tool schema, so the model and your MCP client can see them. Without an allowlist, the tool schema never contains a topic name. On public ntfy.sh, a topic name works like a password, so only use the allowlist with names you're comfortable sharing with them, or with protected topics.
   - `NTFY_ALLOW_TOPIC_OVERRIDE=true` and `NTFY_ALLOW_URL_OVERRIDE=true` opt back in to any topic or server, independently. If `NTFY_TOPICS_ALLOWLIST` is also set, it wins over `NTFY_ALLOW_TOPIC_OVERRIDE`.
-  - Even with url overrides on, `NTFY_TOKEN` is only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
+  - Even with url overrides on, `NTFY_TOKEN` and `NTFY_EMAIL` are only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
 - **Tokens:** prefer your client's secret input (e.g. VS Code `${input:…}`) or an environment variable over hardcoding `NTFY_TOKEN` in a config file you share.
 
 Found a vulnerability? Please report it privately through [GitHub security advisories](https://github.com/gitmotion/ntfy-me-mcp/security/advisories/new) rather than in a public issue.

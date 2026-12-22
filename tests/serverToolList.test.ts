@@ -242,4 +242,26 @@ describe("server tool list: email (#25)", () => {
             )
         ).not.toContain("email");
     });
+
+    it.each([
+        [{ NTFY_EMAIL: "Alice <alice@example.com>" }, "Invalid NTFY_EMAIL: set one plain email address"],
+        [{ NTFY_EMAIL_DEFAULT: "true" }, "NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL"],
+    ])("fails at startup with %j", async (env, message) => {
+        const { exitCode, stdout, stderr } = await startupFailure(env as Record<string, string>);
+
+        expect(exitCode).toBe(1);
+        expect(stdout).toBe("");
+        expect(stderr).toContain(message);
+        expect(stderr).not.toContain("alice");
+        expect(stderr).not.toContain("running on stdio");
+    });
+
+    it("says email is on at startup without logging the address", async () => {
+        const { stderr } = await exchange({ NTFY_EMAIL: "alice@example.com", NTFY_EMAIL_DEFAULT: "true" }, [
+            { method: "tools/list" },
+        ]);
+
+        expect(stderr).toContain("Every notification is also emailed to NTFY_EMAIL");
+        expect(stderr).not.toContain("alice@example.com");
+    });
 });
