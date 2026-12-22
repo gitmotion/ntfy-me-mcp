@@ -1,7 +1,7 @@
 import { encodeHeaderValue } from './headers.js';
 import { describeError, Logger } from './logger.js';
 import { messageDataSchema, } from '../schemas/messageData.schema.js';
-import { ntfyEventSchema } from '../schemas/publishReceipt.schema.js';
+import { ntfyEventSchema, sinceRefusedSchema } from '../schemas/ntfyAnswer.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
 import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
@@ -13,6 +13,24 @@ function parseLine(line) {
     catch {
         return undefined;
     }
+}
+/**
+ * ntfy's time spans stop at hours, and it answers 400 to "1d" (#71). So days and weeks
+ * are sent as hours: "1d" as "+24h", "1d12h" as "+24h12h", which ntfy adds up. The
+ * plus keeps it from looking like a message id: any 12 letters and digits are one.
+ */
+function toNtfySince(since) {
+    return String(since)
+        .trim()
+        .replace(/^(\d{1,5})([dw])((?:\d+[hms])*)$/i, (_, count, unit, rest) => `+${Number(count) * (unit.toLowerCase() === 'd' ? 24 : 7 * 24)}h${rest.toLowerCase()}`);
+}
+const SINCE_HINT = ". Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all.";
+/** Whether ntfy refused the request because of `since`. */
+async function isSinceRefused(response) {
+    if (response.status !== 400) {
+        return false;
+    }
+    return sinceRefusedSchema.safeParse(await response.json().catch(() => undefined)).success;
 }
 /**
  * Fetches cached messages from an ntfy server
@@ -37,7 +55,7 @@ export async function fetchMessages(options) {
         const endpoint = new URL(`${baseUrl}/${topic}/json`);
         endpoint.searchParams.set('poll', '1');
         if (parsedOptions.since !== undefined && parsedOptions.since !== null) {
-            endpoint.searchParams.set('since', String(parsedOptions.since));
+            endpoint.searchParams.set('since', toNtfySince(parsedOptions.since));
         }
         // Prepare headers
         const headers = {};
@@ -100,7 +118,8 @@ export async function fetchMessages(options) {
                 (!parsedOptions.followRedirects && response.status >= 300 && response.status < 400
                     ? REDIRECT_NOT_FOLLOWED_HINT
                     : '') +
-                (describeRedirect(response) && `.${describeRedirect(response)}`));
+                (describeRedirect(response) && `.${describeRedirect(response)}`) +
+                ((await isSinceRefused(response)) ? SINCE_HINT : ''));
         }
         // Get the raw response data
         const rawResponse = await response.text().catch((error) => {

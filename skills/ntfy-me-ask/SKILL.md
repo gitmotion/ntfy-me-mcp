@@ -31,23 +31,16 @@ Ask one question with a few fixed answers, and say what happens without a reply.
 
 ## 2. Poll
 
-Right after sending it, fetch the last minute and find your own question by its title. If several match, it is the last one. Note its `id`:
+`ntfy_me` returns the message id of your question. Note it. Then fetch a time span that reaches back past the question:
 
 ```json
 {
-  "since": "1m"
+  "since": "15m"
 }
 ```
 
-Then fetch what came after it, with that `id`:
-
-```json
-{
-  "since": "xE73Iyuabi37"
-}
-```
-
-- **An answer is a message listed after your question**, in the first fetch or a later one. Skip your question and everything that was listed before it: ntfy can return those again.
+- **Find your question by its `id`. An answer is a message listed after it.** Messages are listed oldest first, so everything before your question is older than it.
+- **If your question isn't in the list**, fetch a longer span. If it still isn't there, or you got no id, treat it as no answer.
 - Wait about 15 seconds before the first check, then 30 to 60 seconds between checks. Stop after the time you promised, 10 minutes or so.
 
 If you can choose a topic, ask and poll on the same one.
