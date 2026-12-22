@@ -1,40 +1,28 @@
 # ntfy-me-mcp
 
-[![Docker Image Version](https://img.shields.io/docker/v/gitmotion/ntfy-me-mcp?logo=docker&label=Docker)](https://hub.docker.com/r/gitmotion/ntfy-me-mcp)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](https://github.com/gitmotion/ntfy-me-mcp/blob/main/LICENSE)
-[![GitHub](https://img.shields.io/github/stars/gitmotion/ntfy-me-mcp?style=social)](https://github.com/gitmotion/ntfy-me-mcp)
+A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that lets AI agents send and read [ntfy](https://ntfy.sh) notifications, on ntfy.sh or your own ntfy server.
 
-A streamlined [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for sending and fetching notifications via [ntfy](https://ntfy.sh) (public or self-hosted, with token support).
+The image runs the stdio server as a non-root user on Node 24 (Alpine), for `linux/amd64` and `linux/arm64`.
 
-This Docker image runs the stdio MCP server in a minimal, unprivileged container on Node 24 Alpine, built for both `linux/amd64` and `linux/arm64`.
+**Full documentation:** [github.com/gitmotion/ntfy-me-mcp](https://github.com/gitmotion/ntfy-me-mcp#readme)
 
----
+## Quick start
 
-## Quickstart
-
-Run interactively on stdio with an environment variable for your ntfy topic:
+Your MCP client starts the container and talks to it over stdin and stdout, so `-i` is required and `-t` must not be used. To check that the image runs:
 
 ```bash
-docker run -i --rm \
-  -e NTFY_TOPIC="my_alerts" \
-  gitmotion/ntfy-me-mcp:latest
+docker run -i --rm -e NTFY_TOPIC=your-ntfy-topic gitmotion/ntfy-me-mcp:latest
 ```
 
-With a self-hosted ntfy instance and access token:
+It logs `ntfy-me-mcp running on stdio` and waits for a client. Press Ctrl+C to stop it.
 
-```bash
-docker run -i --rm \
-  -e NTFY_URL="https://ntfy.example.com" \
-  -e NTFY_TOPIC="my_alerts" \
-  -e NTFY_TOKEN="tk_your_access_token" \
-  gitmotion/ntfy-me-mcp:latest
-```
+On ntfy.sh, anyone who knows a topic name can read it and publish to it, so pick one that is hard to guess, or use a protected topic with an access token.
 
----
+## Client configuration
 
-## MCP Client Configuration
+`-e NAME` without a value passes the variable through from the client's `env` block, which keeps your token out of the command line.
 
-### Claude Desktop (`claude_desktop_config.json`)
+### Claude Desktop, Claude Code (`.mcp.json`) and Cursor (`mcp.json`)
 
 ```json
 {
@@ -42,72 +30,85 @@ docker run -i --rm \
     "ntfy-me-mcp": {
       "command": "docker",
       "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "NTFY_TOPIC=my_alerts",
+        "run", "-i", "--rm",
+        "-e", "NTFY_TOPIC",
+        "-e", "NTFY_URL",
+        "-e", "NTFY_TOKEN",
         "gitmotion/ntfy-me-mcp:latest"
-      ]
+      ],
+      "env": {
+        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_URL": "https://ntfy.sh",
+        "NTFY_TOKEN": ""
+      }
     }
   }
 }
 ```
 
-### VS Code / Cursor (`mcp.json`)
+### VS Code (`.vscode/mcp.json`)
+
+VS Code uses `servers` instead of `mcpServers`, and can prompt for the token and store it securely:
 
 ```json
 {
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "ntfy_token",
+      "description": "ntfy access token (leave empty for public topics)",
+      "password": true
+    }
+  ],
   "servers": {
     "ntfy-me-mcp": {
       "type": "stdio",
       "command": "docker",
       "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "NTFY_TOPIC=my_alerts",
+        "run", "-i", "--rm",
+        "-e", "NTFY_TOPIC",
+        "-e", "NTFY_URL",
+        "-e", "NTFY_TOKEN",
         "gitmotion/ntfy-me-mcp:latest"
-      ]
+      ],
+      "env": {
+        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_URL": "https://ntfy.sh",
+        "NTFY_TOKEN": "${input:ntfy_token}"
+      }
     }
   }
 }
 ```
 
----
+To reach an ntfy server running on the same machine, use `http://host.docker.internal:<port>` as `NTFY_URL`: inside the container, `localhost` is the container itself. On Linux, also add `"--add-host=host.docker.internal:host-gateway"` to `args`, before the image name.
 
-## Environment Variables
+## Environment variables
 
 | Variable | Required | Default | Description |
-|---|---|---|---|
-| `NTFY_TOPIC` | **Yes** | — | Default ntfy topic name to publish and fetch from (`[A-Za-z0-9_-]+`, max 128 chars). |
-| `NTFY_URL` | No | `https://ntfy.sh` | ntfy server URL (`http:` or `https:`). Supports self-hosted instances. |
-| `NTFY_TOKEN` | No | — | Bearer access token for protected topics. |
+| --- | --- | --- | --- |
+| `NTFY_TOPIC` | Yes | none | Topic to publish to and read from. Letters, numbers, `_` and `-`, up to 128 characters |
+| `NTFY_URL` | No | `https://ntfy.sh` | ntfy server URL (`http://` or `https://`) |
+| `NTFY_TOKEN` | No | none | Access token for protected topics. Only ever sent to the `NTFY_URL` server |
+| `NTFY_TOPICS_ALLOWLIST` | No | none | Comma-separated topics the agent may choose from, plus `NTFY_TOPIC` |
+| `NTFY_ALLOW_TOPIC_OVERRIDE` | No | `false` | `true` lets the agent choose any topic. Ignored when `NTFY_TOPICS_ALLOWLIST` is set |
+| `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | `true` lets the agent choose another ntfy server |
 
----
+## Tools
 
-## Available Registries & Architectures
+- **`ntfy_me`** sends a notification: title, message, priority (`min`, `low`, `default`, `high`, `max`), tags and emoji, markdown, action buttons and a tap link.
+- **`ntfy_me_fetch`** reads recent messages, filtered by time, id, title, text, priority or tags.
 
-- **Docker Hub:** `gitmotion/ntfy-me-mcp`
-- **GitHub Packages (GHCR):** `ghcr.io/gitmotion/ntfy-me-mcp`
-- **Architectures:** Multi-arch `linux/amd64` and `linux/arm64`
+Every parameter is described in the [full documentation](https://github.com/gitmotion/ntfy-me-mcp#tools--usage).
 
-Tags available: `latest`, semantic version tags (e.g. `1.5.0`), and commit short SHAs (e.g. `sha-63598a9f2b64`).
+## Tags and registries
 
----
-
-## MCP Tools Exposed
-
-1. **`ntfy_me`**: Publish notifications to an ntfy topic.
-   - Parameters: `message`, `topic` (optional override), `title`, `priority` (`min`, `low`, `default`, `high`, `urgent`), `tags` (emojis or tags), `markdown` (auto-detected), `actions` (auto-detected URLs or custom view actions).
-2. **`ntfy_me_fetch`**: Fetch and filter cached notifications from an ntfy topic.
-   - Parameters: `topic` (optional override), `since` (duration or unix timestamp, default `10m`), `scheduled`, `messageId`, `messageTitle`, `messageText`, `priority`.
-
----
+- `latest`, plus one tag per release (for example `1.5.0`)
+- Docker Hub: `gitmotion/ntfy-me-mcp`
+- GitHub Container Registry: `ghcr.io/gitmotion/ntfy-me-mcp`
 
 ## Links
 
-- **Source Code & Documentation:** [github.com/gitmotion/ntfy-me-mcp](https://github.com/gitmotion/ntfy-me-mcp)
-- **Bug Tracker:** [github.com/gitmotion/ntfy-me-mcp/issues](https://github.com/gitmotion/ntfy-me-mcp/issues)
-- **ntfy Documentation:** [docs.ntfy.sh](https://docs.ntfy.sh)
+- [Source and full documentation](https://github.com/gitmotion/ntfy-me-mcp)
+- [Report a problem](https://github.com/gitmotion/ntfy-me-mcp/issues)
+- [License: GPL-3.0](https://github.com/gitmotion/ntfy-me-mcp/blob/main/LICENSE)
