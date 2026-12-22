@@ -49,6 +49,7 @@ A docs-only change should leave `build/` untouched. `git status` after `npm run 
 | `tests/actions.test.ts`, `tests/markdown.test.ts` | URL → view-action and markdown detection |
 | `tests/stdout.test.ts` | Spawns `build/index.js` (run `npm run build` first): stdout hygiene, the unresolved `${input:…}` token exit, `./.env` loading, and dotenv option pinning |
 | `tests/serverToolList.test.ts` | Spawns `build/index.js`: env → tool-schema wiring (topic/url overrides, `NTFY_TOPICS_ALLOWLIST`) |
+| `tests/docs.test.ts` | Every env var the server reads is documented in `README.md`, `docker/README.md` and `.env.example` |
 | `tests/e2e/*.e2e.test.ts` | **End to end** (`npm run test:e2e`, needs Docker and a build): the built server over MCP stdio against real ntfy servers, checked through ntfy's own API. Publishing, non-ASCII, markdown/actions, fetch filters, auth, destination control |
 
 ## Local Validation
@@ -69,7 +70,7 @@ CI (`.github/workflows/build-and-test.yml`) runs on every push and pull request:
 Releases are cut by the maintainer. Publishing a GitHub release tagged `vX.Y.Z` triggers:
 
 - `publish-npm.yml`: waits for `build-and-test`, syncs `package.json` to the tag version, builds, and runs `npm publish --provenance`.
-- `publish-docker.yml`: waits for `build-and-test`, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z` and `latest` to Docker Hub and GHCR. On ordinary pushes and PRs it only builds, as a check.
+- `publish-docker.yml`: waits for `build-and-test`, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z` and `latest` to Docker Hub and GHCR, and updates the Docker Hub page from `docker/README.md`. If only that last step fails, the run stays green with a warning. To retry it, or to test a new `DOCKERHUB_TOKEN`, run the workflow manually from the branch whose `docker/README.md` should go live: a manual run pushes no image, and fails if the page can't be updated. On ordinary pushes and PRs it only builds, as a check.
 
 Contributors don't need to bump the version in their PRs.
 
