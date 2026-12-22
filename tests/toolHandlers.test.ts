@@ -662,7 +662,8 @@ describe("createToolHandlers", () => {
                 expect(mockFetch).not.toHaveBeenCalled();
             });
 
-            it("sends without the address when email is only on by default", async () => {
+            it("sends without the address, and logs it, when email is only on by default", async () => {
+                const warnSpy = vi.spyOn(Logger.getInstance(), "warn").mockImplementation(() => undefined);
                 mockFetch.mockResolvedValueOnce(createResponse());
 
                 const { handleNotifyTool } = buildHandlers({ ...config, emailByDefault: true });
@@ -672,6 +673,8 @@ describe("createToolHandlers", () => {
                 expect(mockFetch.mock.calls[0][0]).toBe("https://other.example.com/default_topic");
                 expect(JSON.stringify(sentHeaders())).not.toContain("alice@example.com");
                 expect(sentHeaders()).not.toHaveProperty("X-Email");
+                expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Not emailing this notification"));
+                warnSpy.mockRestore();
             });
 
             it("still emails when the per-call url is the NTFY_URL server", async () => {
@@ -685,20 +688,58 @@ describe("createToolHandlers", () => {
         });
 
         it.each([
-            [400, true, true],
-            [429, true, true],
-            [500, true, false],
-            [400, false, false],
-        ])("on a %i with email: %s, mentions the email: %s", async (status, email, mentioned) => {
-            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+            [400, "Send again with email: false to skip the email"],
+            [429, "If it is the email limit"],
+            [308, "The NTFY_URL server redirects"],
+        ])("on a %i, says how to get the notification through, only if it asked for an email", async (status, hint) => {
+            mockFetch.mockResolvedValue(createResponse({ ok: false, status }));
 
             const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
-            const { error } = (await handleNotifyTool({ ...notify, email })).structuredContent;
+            const withEmail = (await handleNotifyTool({ ...notify, email: true })).structuredContent.error;
+            const without = (await handleNotifyTool({ ...notify, email: false })).structuredContent.error;
 
-            expect(error).toContain(`Failed to send ntfy notification. Status code: ${status}`);
-            expect(error?.includes("Send again with email: false")).toBe(mentioned);
-            expect(error).not.toContain("alice@example.com");
+            expect(withEmail).toContain(`Failed to send ntfy notification. Status code: ${status}. `);
+            expect(withEmail).toContain(hint);
+            expect(withEmail).not.toContain("alice@example.com");
+            expect(without).toBe(`Failed to send ntfy notification. Status code: ${status}`);
         });
+
+        it("adds nothing to an error the email can't have caused", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status: 500 }));
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
+            const result = await handleNotifyTool({ ...notify, email: true });
+
+            expect(result.structuredContent.error).toBe("Failed to send ntfy notification. Status code: 500");
+        });
+
+        it("doesn't follow redirects with the address attached", async () => {
+            mockFetch.mockResolvedValue(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
+            await handleNotifyTool({ ...notify, email: true });
+            await handleNotifyTool(notify);
+
+            expect(mockFetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["manual", "follow"]);
+        });
+
+        // ntfy also reads its parameters, email included, from the query string.
+        it.each(["https://ntfy.sh/other?email=victim@example.net&x=", "https://ntfy.sh/?", "https://ntfy.sh/other#"])(
+            "refuses the per-call url %s, which could email anyone or hide the topic",
+            async (url) => {
+                const { handleNotifyTool, handleFetchTool } = buildHandlers({ allowUrlOverride: true });
+                const results = [await handleNotifyTool({ ...notify, url }), await handleFetchTool(fetchToolInputSchema.parse({ url }))];
+
+                for (const { isError, structuredContent } of results) {
+                    expect(isError).toBe(true);
+                    expect(structuredContent).toMatchObject({
+                        error: "Invalid url: a query (?) or fragment (#) is not supported.",
+                    });
+                }
+                expect(mockFetch).not.toHaveBeenCalled();
+                expect(mockFetchMessages).not.toHaveBeenCalled();
+            }
+        );
     });
 
     describe("topic override (#21)", () => {

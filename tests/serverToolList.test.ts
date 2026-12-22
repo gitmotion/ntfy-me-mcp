@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -256,13 +258,42 @@ describe("server tool list: email (#25)", () => {
         expect(stderr).not.toContain("running on stdio");
     });
 
-    it("says email is on at startup without logging the address", async () => {
-        const { stderr } = await exchange({ NTFY_EMAIL: "alice@example.com", NTFY_EMAIL_DEFAULT: "true" }, [
+    it.each([
+        [{ NTFY_EMAIL_DEFAULT: "true" }, "Every notification is also emailed to NTFY_EMAIL"],
+        [{ NTFY_EMAIL_DEFAULT: "false" }, "Email enabled: tools can ask"],
+    ])("says email is on at startup without logging the address (%j)", async (env, message) => {
+        const { stderr } = await exchange({ NTFY_EMAIL: "alice@example.com", ...env }, [{ method: "tools/list" }]);
+
+        expect(stderr).toContain(message);
+        expect(stderr).not.toContain("alice@example.com");
+    });
+
+    it("starts with the settings .env.example ships (blank NTFY_EMAIL, NTFY_EMAIL_DEFAULT=false)", async () => {
+        const { responses, stderr } = await exchange({ NTFY_EMAIL: "", NTFY_EMAIL_DEFAULT: "false" }, [
             { method: "tools/list" },
         ]);
 
-        expect(stderr).toContain("Every notification is also emailed to NTFY_EMAIL");
-        expect(stderr).not.toContain("alice@example.com");
+        expect(responses.get(2)?.result?.tools).toHaveLength(2);
+        expect(stderr).not.toContain("mail");
+    });
+
+    it("sends the validated NTFY_EMAIL, not its raw value", async () => {
+        const received: Array<string | string[] | undefined> = [];
+        const ntfy = createServer((request, response) => {
+            received.push(request.headers["x-email"]);
+            response.end("{}");
+        });
+        await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+        try {
+            const url = `http://127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
+            await exchange({ NTFY_URL: url, NTFY_EMAIL: " YES " }, [
+                { method: "tools/call", params: { name: "ntfy_me", arguments: { title: "T", message: "m", email: true } } },
+            ]);
+        } finally {
+            ntfy.close();
+        }
+
+        expect(received).toEqual(["yes"]);
     });
 });
 

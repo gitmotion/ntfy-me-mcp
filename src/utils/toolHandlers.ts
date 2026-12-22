@@ -168,8 +168,22 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         return url ? validateAttachUrl(url) : undefined;
     }
 
-    const EMAIL_REJECTED_HINT =
-        "This notification also asked for an email, which the ntfy server may not have enabled or may not allow for NTFY_EMAIL. Send again with email: false to skip the email.";
+    /**
+     * Why a notification that asked for an email may have failed. ntfy refuses all
+     * of it when it can't send the email, so say how to get the rest through.
+     */
+    function describeEmailFailure(status: number): string {
+        if (status >= 300 && status < 400) {
+            return ". The NTFY_URL server redirects, and NTFY_EMAIL is not passed on to another address. Set NTFY_URL to the final address, or send again with email: false.";
+        }
+        if (status === 400) {
+            return ". This notification also asked for an email, which the ntfy server may not have enabled or may not allow for NTFY_EMAIL. Send again with email: false to skip the email.";
+        }
+        if (status === 429) {
+            return ". A limit of the ntfy server was reached. If it is the email limit, sending again with email: false will work.";
+        }
+        return "";
+    }
 
     const WITHHELD_TOKEN_HINT =
         "NTFY_TOKEN is only sent to the NTFY_URL server; pass the 'accessToken' parameter to authenticate with this server.";
@@ -274,6 +288,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 method: "POST",
                 body: message,
                 headers,
+                // fetch would repeat X-Email to wherever a redirect points; it only
+                // drops Authorization.
+                redirect: emailRecipient ? "manual" : "follow",
             });
 
             if (!response.ok) {
@@ -287,14 +304,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                     );
                 }
 
-                // ntfy refuses the whole notification when it can't send the email:
-                // 400 (email off, or address not allowed) or 429 (daily email limit).
-                const emailHint =
-                    emailRecipient && (response.status === 400 || response.status === 429)
-                        ? `. ${EMAIL_REJECTED_HINT}`
-                        : "";
                 throw new Error(
-                    `Failed to send ntfy notification. Status code: ${response.status}${emailHint}`
+                    `Failed to send ntfy notification. Status code: ${response.status}` +
+                    (emailRecipient ? describeEmailFailure(response.status) : "")
                 );
             }
 

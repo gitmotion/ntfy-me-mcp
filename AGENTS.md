@@ -77,7 +77,7 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 
 ### Security-sensitive code
 `src/utils/validation.ts` and the request-building code in `toolHandlers.ts` / `messages.ts` are a security boundary. Tool arguments come from an LLM and may be prompt-injected.
-- ntfy URLs must stay restricted to `http:` / `https:` (`validateNtfyUrl`).
+- ntfy URLs must stay restricted to `http:` / `https:`, with no query or fragment (`validateNtfyUrl`): ntfy reads every parameter, `email` included, from the query too.
 - View actions: at most 3, and each link `http:` / `https:` with no embedded credentials (`validateActionUrl` / `validateViewActions`). This is enforced in the tool schema and again before `X-Actions` is built, with fixed error messages (#29).
 - The click link (`click` → `X-Click`): `http:`, `https:`, `mailto:`, `geo:` or `ntfy:` only, with no embedded credentials (`validateClickUrl`). This is enforced in the tool schema and again in the handler, with fixed error messages (#26).
 - The attachment and icon links (`attach` → `X-Attach`, `icon` → `X-Icon`): `http:` / `https:` with no embedded credentials (`validateAttachUrl` / `validateIconUrl`), for an image found in the message as well as an explicit one, and always sent as the normalized URL the validator returns (#27). Never send `X-Filename` without `X-Attach`: ntfy then turns the message itself into a file.
@@ -85,7 +85,7 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 - **Never reflect raw user or server text in error messages.** Errors go through `sanitizeErrorMessage`, which passes through only messages that start with an allow-listed prefix and replaces everything else with a generic fallback. When you add a new user-facing error, add its fixed prefix to the allow-list and keep any interpolated values safe (validated or constant).
 - Treat fetched ntfy messages as untrusted. They're parsed with `messageDataSchema.safeParse`, never trusted raw. Their content is returned to the model on purpose (that's the tool's job), so don't add anything that acts on it.
 - Never log tokens. `Authorization` headers are built in place and must not be logged.
-- **The operator owns the destination.** The topic is `NTFY_TOPIC` unless `NTFY_TOPICS_ALLOWLIST` lists others (then only those, enforced by the schema enum and again in `resolveTopic`, and it wins over the override) or `NTFY_ALLOW_TOPIC_OVERRIDE=true`, and the server is `NTFY_URL` unless `NTFY_ALLOW_URL_OVERRIDE=true`. When an override is off, its parameter is left out of the tool schemas (`create*ToolInputSchema`) and the handler ignores it. The configured `NTFY_TOKEN` is only ever sent to `NTFY_URL`'s origin (`isSameOrigin`). An email recipient is a destination too: it only comes from `NTFY_EMAIL`, never from a tool argument, is never logged, and goes only to `NTFY_URL`'s origin (#25). Keep these properties when adding parameters that influence where a request goes.
+- **The operator owns the destination.** The topic is `NTFY_TOPIC` unless `NTFY_TOPICS_ALLOWLIST` lists others (then only those, enforced by the schema enum and again in `resolveTopic`, and it wins over the override) or `NTFY_ALLOW_TOPIC_OVERRIDE=true`, and the server is `NTFY_URL` unless `NTFY_ALLOW_URL_OVERRIDE=true`. When an override is off, its parameter is left out of the tool schemas (`create*ToolInputSchema`) and the handler ignores it. The configured `NTFY_TOKEN` is only ever sent to `NTFY_URL`'s origin (`isSameOrigin`). An email recipient is a destination too: it only comes from `NTFY_EMAIL`, never from a tool argument, is never logged, and goes only to `NTFY_URL`'s origin, so a request that carries it doesn't follow redirects (#25). Keep these properties when adding parameters that influence where a request goes.
 
 ### Code conventions
 - ESM with `module: nodenext`. Relative imports **must** use the `.js` extension (`./utils/logger.js`).
@@ -110,6 +110,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/*Schema.test.ts`: schema behavior
   - `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
+  - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)
   - `tests/stdout.test.ts`: spawns the built server; stdout stays JSON-RPC-only, an unresolved `${input:…}` or other `${…}` `NTFY_TOKEN` exits without touching stdin or stdout, an invalid `NTFY_TOPIC` / `NTFY_URL` exits before `NTFY_URL` is logged, `./.env` is loaded (as UTF-8), and no `DOTENV_*` variable can override the client's env or change which file is read
 - Any change to tool handlers, schemas, validation or fetch parsing needs new or updated tests in the matching file.
@@ -119,6 +120,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
 
 When you change a tool parameter, a default, an env var or an error message, update:
 - `README.md`: the *Message Parameters* / *Fetch Parameters* tables, *Tool output*, *Environment Variables*
+- `docker/README.md`: the Docker Hub page (env vars and a short tool summary; Docker Hub cuts it off at 25,000 bytes)
 - `.env.example` for env vars
 - `smithery.yaml` if startup configuration changes
 - this file, if the architecture or a rule changes
