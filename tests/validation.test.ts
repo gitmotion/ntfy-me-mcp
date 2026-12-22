@@ -451,6 +451,7 @@ describe("parseEmailRecipient (#25)", () => {
         ["andré@example.com", "andré@example.com"],
         ["yes", "yes"],
         ["TRUE", "yes"],
+        ["o'brien+alerts@mail.example.co", "o'brien+alerts@mail.example.co"],
         ["1", "yes"],
     ])("accepts %j", (value, expected) => {
         expect(parseEmailRecipient(value)).toBe(expected);
@@ -466,6 +467,9 @@ describe("parseEmailRecipient (#25)", () => {
         "<alice@example.com>",
         "alice@example.com,bob@example.com",
         "alice@example.com;bob@example.com",
+        '"alice@example.com"',
+        "'alice@example.com'",
+        "mailto:alice@example.com",
         "alice@example.com\nbob@example.com",
         "alice",
         "no",

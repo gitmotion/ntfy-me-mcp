@@ -32,6 +32,13 @@ export function validateNtfyUrl(url: string, fieldName = "ntfyUrl"): void {
             `Invalid ${fieldName}: unsupported scheme. Only http:// and https:// URLs are supported.`
         );
     }
+
+    // The topic is appended to this URL, and ntfy also reads its parameters from
+    // the query: "?email=…" would email anyone, and would hide the topic (#25).
+    // Checked on the raw text, because URL drops an empty "?" or "#".
+    if (/[?#]/.test(url)) {
+        throw new Error(`Invalid ${fieldName}: a query (?) or fragment (#) is not supported.`);
+    }
 }
 
 /** ntfy shows at most this many action buttons per notification (#29). */
@@ -279,9 +286,11 @@ export function sanitizeErrorMessage(
     return fallbackMessage;
 }
 
-// ntfy's own check on X-Email, plus no angle brackets. It takes one bare address:
-// ntfy answers 400 to "Name <address>" and to a list, and drops the notification.
-const EMAIL_ADDRESS_PATTERN = /^[^\s,;<>]+@[^\s,;<>]+$/;
+// ntfy's own check on X-Email takes one bare address: it answers 400 to
+// "Name <address>" and to a list, and drops the notification. Stricter on what
+// ntfy passes on but mail servers refuse: angle brackets, "mailto:", and quotes
+// around the value, which `docker --env-file` keeps.
+const EMAIL_ADDRESS_PATTERN = /^(?!mailto:|')[^\s,;<>"]+@[^\s,;<>"']+$/i;
 
 /** Values ntfy reads as "the account's own verified address". */
 const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
