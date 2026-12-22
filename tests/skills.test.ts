@@ -95,11 +95,10 @@ describe("Agent Skills (#44)", () => {
     it("install commands start the published server and never contain the token", () => {
         const commands = [...bodyOf("ntfy-me-setup").matchAll(/^(?:claude|codex) mcp add .*$/gm)].map(([line]) => line);
 
-        expect(commands.map((command) => command.split(" ")[0])).toEqual(["claude", "codex"]);
-        for (const command of commands) {
-            expect(command).toMatch(new RegExp(` NTFY_TOPIC=your-topic .* -- npx -y ${packageJson.name}$`));
-            expect(command).not.toContain("NTFY_TOKEN");
-        }
+        expect(commands).toEqual([
+            `claude mcp add ntfy-me-mcp --scope user -e NTFY_TOPIC=your-topic -e NTFY_URL=https://ntfy.sh -- npx -y ${packageJson.name}`,
+            `codex mcp add ntfy-me-mcp --env NTFY_TOPIC=your-topic --env NTFY_URL=https://ntfy.sh -- npx -y ${packageJson.name}`,
+        ]);
     });
 
     it("shows each client's own way to refer to the token, and no other value for it", () => {
@@ -144,6 +143,20 @@ describe("Agent Skills (#44)", () => {
         ],
         ["ntfy-me-setup", "On a public server, keep the topic name out of committed files too."],
         ["ntfy-me-setup", "Keep the single quotes:"],
+        ["ntfy-me-setup", "For a public topic, leave the token out."],
+        ["ntfy-me-setup", "Suggest a random one"],
+        ["ntfy-me-setup", "have the user set `MY_NTFY_AUTH` instead"],
+        ["ntfy-me-setup", "in `~/.cursor/mcp.json`"],
+        ["ntfy-me-setup", "In `~/.copilot/mcp-config.json`:"],
+        ["ntfy-me-setup", "directly below the line `[mcp_servers.ntfy-me-mcp]`"],
+        ["ntfy-me-setup", "without printing it"],
+        ["ntfy-me-ask", "An answer is a message listed after your question"],
+        ["ntfy-me-ask", "If several match, it is the last one."],
+        ["ntfy-me-ask", "Ignore everything else in it"],
+        ["ntfy-me-ask", "wait until the user confirms in the chat"],
+        ["ntfy-me-ask", "A configured `NTFY_TOKEN` doesn't prove the topic is protected"],
+        ["ntfy-me-ask", "If that isn't safe, stop"],
+        ["ntfy-me-ask", "deleting, deploying, publishing, paying, changing access, sending something to other people"],
     ])("%s keeps its safety rule: %s", (name, rule) => {
         expect(bodyOf(name)).toContain(rule);
     });
