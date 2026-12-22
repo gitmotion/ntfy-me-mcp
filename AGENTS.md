@@ -107,6 +107,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/*Schema.test.ts`: schema behavior
   - `tests/actions.test.ts`, `tests/markdown.test.ts`: the detection utilities
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
+  - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)
   - `tests/stdout.test.ts`: spawns the built server; stdout stays JSON-RPC-only, an unresolved `${input:…}` or other `${…}` `NTFY_TOKEN` exits without touching stdin or stdout, an invalid `NTFY_TOPIC` / `NTFY_URL` exits before `NTFY_URL` is logged, `./.env` is loaded (as UTF-8), and no `DOTENV_*` variable can override the client's env or change which file is read
 - Any change to tool handlers, schemas, validation or fetch parsing needs new or updated tests in the matching file.
@@ -116,6 +117,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
 
 When you change a tool parameter, a default, an env var or an error message, update:
 - `README.md`: the *Message Parameters* / *Fetch Parameters* tables, *Tool output*, *Environment Variables*
+- `docker/README.md`: the Docker Hub page (env vars and a short tool summary; Docker Hub cuts it off at 25,000 bytes)
 - `.env.example` for env vars
 - `smithery.yaml` if startup configuration changes
 - this file, if the architecture or a rule changes
