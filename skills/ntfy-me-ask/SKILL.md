@@ -18,7 +18,7 @@ Send the question with `ntfy_me`, then poll `ntfy_me_fetch` for the answer. The 
 
 ## 1. Ask
 
-Note the current Unix time **in seconds** first (`date +%s`). You need it to find the replies. Ask one question with a few fixed answers, and say what happens without a reply.
+Ask one question with a few fixed answers, and say what happens without a reply.
 
 ```json
 {
@@ -31,16 +31,23 @@ Note the current Unix time **in seconds** first (`date +%s`). You need it to fin
 
 ## 2. Poll
 
-Fetch everything since that time:
+Right after sending it, fetch the last minute and find your own question by its title. Note its `id`:
 
 ```json
 {
-  "since": 1767225600
+  "since": "1m"
 }
 ```
 
-- **Your own question is in the results too.** Skip it.
-- ntfy can return a message you have already seen, so remember the message ids you have handled.
+Then fetch what came after it, with that `id`:
+
+```json
+{
+  "since": "xE73Iyuabi37"
+}
+```
+
+- **Only read messages that come after your question.** ntfy can also return ones from the same second, your question included, and ones you have already seen. Skip those by `id`.
 - Wait about 15 seconds before the first check, then 30 to 60 seconds between checks. Stop after the time you promised, 10 minutes or so.
 
 If you can choose a topic, ask and poll on the same one.

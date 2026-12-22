@@ -53,6 +53,8 @@ A docs-only change should leave `build/` untouched. `git status` after `npm run 
 | `tests/docs.test.ts` | Every env var the server reads is documented in `README.md`, `docker/README.md` and `.env.example` |
 | `tests/e2e/*.e2e.test.ts` | **End to end** (`npm run test:e2e`, needs Docker and a build): the built server over MCP stdio against real ntfy servers, checked through ntfy's own API. Publishing, non-ASCII, markdown/actions, fetch filters, auth, destination control |
 
+If you change a tool parameter, a setting, a default or an error message, update the documents listed under *Docs that must move with the code* in [AGENTS.md](AGENTS.md), the Agent Skills in `skills/` included: they teach users' agents how to call the tools.
+
 ## Local Validation
 
 - Type-check quickly with `npm run typecheck` while you work. It checks `src/` and the tests (`tsconfig.test.json`).

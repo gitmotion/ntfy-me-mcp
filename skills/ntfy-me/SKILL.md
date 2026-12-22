@@ -9,9 +9,8 @@ A notification buzzes someone's phone. Send few, and make each one worth reading
 
 ## When to send one
 
-Send one when:
+Send one when the user asked for it ("ping me when it's done"). Unless they asked you not to, also send one when:
 
-- the user asked for it ("ping me when it's done")
 - a task that took more than a minute or two finished or failed
 - you can't continue without the user, and they may not be looking at the screen
 
@@ -77,7 +76,7 @@ The user decides the server and topic. `topic` and `url` are only offered when t
 
 Read the error, and don't retry in a loop.
 
-- **Authentication failed**: the topic needs a token. Tell the user to set `NTFY_TOKEN`. Don't ask them to paste it in the chat.
+- **Authentication failed**: `NTFY_TOKEN` is missing, wrong, or has no access to this topic. Tell the user, and don't ask them to paste a token in the chat. If you passed a `url`, the configured token isn't sent there.
 - **The error mentions the email**: send it again with `email` set to `false`, and tell the user the email didn't go out.
 - **Could not connect**: the server is unreachable. Try once more later, then tell the user in the chat.
 - **The request to the server failed after connecting**: it may have been delivered. Don't send it twice.

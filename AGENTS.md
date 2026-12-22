@@ -123,7 +123,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
 
 When you change a tool parameter, a default, an env var or an error message, update:
 - `README.md`: the *Message Parameters* / *Fetch Parameters* tables, *Tool output*, *Environment Variables*
-- `skills/`: `ntfy-me` explains every `ntfy_me` parameter, and `ntfy-me-setup` the client configs (`tests/skills.test.ts` checks the parameters, priorities, env vars and every JSON example)
+- `skills/`: `ntfy-me` explains every `ntfy_me` parameter, and `ntfy-me-setup` the client configs (`tests/skills.test.ts` checks the parameters, priorities, env vars, client configs, every example call and the safety rules)
 - `docker/README.md`: the Docker Hub page (env vars and a short tool summary; Docker Hub cuts it off at 25,000 bytes)
 - `.env.example` for env vars
 - `smithery.yaml` if startup configuration changes
