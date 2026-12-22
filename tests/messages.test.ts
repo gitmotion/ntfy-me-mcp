@@ -175,6 +175,17 @@ describe("fetchMessages", () => {
         ).resolves.toBeNull();
     });
 
+    it.each(["<!doctype html>\n<html></html>", "Service unavailable"])(
+        "fails on an answer that isn't from ntfy, instead of reporting an empty topic: %j (#69)",
+        async (text) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ text }));
+
+            await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts" })).rejects.toThrow(
+                "Failed to fetch ntfy messages: not an answer from ntfy."
+            );
+        }
+    );
+
     it("skips invalid JSON lines and keeps valid messages", async () => {
         mockFetch.mockResolvedValueOnce(
             createResponse({

@@ -272,6 +272,8 @@ describe("sanitizeErrorMessage", () => {
         "Invalid action url: only http:// and https:// links are supported.",
         "Invalid actions: at most 3 view actions are allowed per notification.",
         "Invalid attach url: only http:// and https:// links are supported.",
+        "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy.",
+        "Failed to fetch ntfy messages: not an answer from ntfy. Check the address.",
         "Invalid attach url: links with embedded credentials are not supported.",
         "Invalid icon url: only http:// and https:// links are supported.",
         "Invalid icon url: links with embedded credentials are not supported.",

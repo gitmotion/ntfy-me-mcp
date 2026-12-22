@@ -281,7 +281,9 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
             error.message.startsWith("Authentication failed when sending notification.") ||
             error.message.startsWith("Authentication failed when fetching messages.") ||
             error.message.startsWith("Failed to send ntfy notification. Status code:") ||
-            error.message.startsWith("Failed to fetch ntfy messages. Status code:")) {
+            error.message.startsWith("Failed to send ntfy notification: not confirmed.") ||
+            error.message.startsWith("Failed to fetch ntfy messages. Status code:") ||
+            error.message.startsWith("Failed to fetch ntfy messages: not an answer from ntfy.")) {
             return error.message;
         }
         return fallbackMessage;

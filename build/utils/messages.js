@@ -4,6 +4,15 @@ import { messageDataSchema, } from '../schemas/messageData.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
 import { REDIRECT_NOT_FOLLOWED_HINT, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
+function isJson(text) {
+    try {
+        JSON.parse(text);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
 /**
  * Fetches cached messages from an ntfy server
  *
@@ -96,9 +105,12 @@ export async function fetchMessages(options) {
         if (!rawResponse)
             return null;
         // Process the response as line-delimited JSON
-        const messageData = rawResponse
-            .split('\n') // Split by newlines
-            .filter((line) => line.trim().length > 0) // Remove empty lines
+        const lines = rawResponse.split('\n').filter((line) => line.trim().length > 0);
+        // A web page, e.g. a login page or the wrong server, is not an empty topic (#69).
+        if (lines.length > 0 && !lines.some(isJson)) {
+            throw new Error("Failed to fetch ntfy messages: not an answer from ntfy. Check that the server address (NTFY_URL) is an ntfy server.");
+        }
+        const messageData = lines
             .map((line) => {
             let parsedLine;
             try {

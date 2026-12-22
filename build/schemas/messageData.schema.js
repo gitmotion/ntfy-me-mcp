@@ -1,9 +1,11 @@
 import { z } from "zod";
+// ntfy only knows type, size and expires for files it stores itself, so a file
+// attached by link has none of them (#69).
 export const messageAttachmentSchema = z.object({
     name: z.string(),
-    type: z.string(),
-    size: z.number(),
-    expires: z.number(),
+    type: z.string().optional(),
+    size: z.number().optional(),
+    expires: z.number().optional(),
     url: z.string(),
 });
 export const messageDataSchema = z

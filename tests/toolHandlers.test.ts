@@ -13,11 +13,16 @@ vi.mock("../src/utils/messages.js", () => ({
     fetchMessages: vi.fn(),
 }));
 
-function createResponse({ ok = true, status = 200 }: { ok?: boolean; status?: number } = {}): Response {
-    return {
-        ok,
-        status,
-    } as Response;
+// What ntfy answers to a publish: the message it stored.
+const RECEIPT = JSON.stringify({ id: "xE73Iyuabi", time: 1, event: "message", topic: "default_topic" });
+
+function createResponse({
+    ok = true,
+    status = 200,
+    body = RECEIPT,
+    redirected = false,
+}: { ok?: boolean; status?: number; body?: string; redirected?: boolean } = {}): Response {
+    return { ok, status, redirected, text: () => Promise.resolve(body) } as Response;
 }
 
 function buildHandlers(
@@ -220,6 +225,45 @@ describe("createToolHandlers", () => {
 
     // #29: request building enforces the same action rules as the schema, so a
     // direct caller (not via the MCP SDK) can't send what the schema rejects.
+    describe("ntfy's confirmation (#69)", () => {
+        const notify = { title: "T", message: "m", priority: "default" as const };
+
+        it.each([
+            ["the ntfy web app or a login page", "<!doctype html><html></html>"],
+            ["an empty body", ""],
+            ["another JSON API", '{"ok":true}'],
+            ["an ntfy event that isn't a message", '{"id":"a","event":"open"}'],
+            ["a message without an id", '{"id":"","event":"message"}'],
+            ["JSON null", "null"],
+        ])("reports failure on a 200 with %s", async (_name, body) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ body }));
+
+            const result = await buildHandlers().handleNotifyTool(notify);
+
+            expect(result.isError).toBe(true);
+            expect(result.structuredContent).toEqual({
+                success: false,
+                error: "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy, so it was probably not published. Check that the server address (NTFY_URL) is an ntfy server.",
+            });
+        });
+
+        it("says so when a redirect is the reason", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse({ body: "<html></html>", redirected: true }));
+
+            const result = await buildHandlers().handleNotifyTool(notify);
+
+            expect(result.structuredContent.error).toBe(
+                "Failed to send ntfy notification: not confirmed. The server redirected the request, so it was probably not published. Set NTFY_URL to the server's final address, for example https:// instead of http://."
+            );
+        });
+
+        it("reports success when a redirected request was published", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse({ redirected: true }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.success).toBe(true);
+        });
+    });
+
     describe("view actions (#29)", () => {
         const action = (url = "https://example.com/1") => ({ action: "view" as const, label: "Open", url });
 

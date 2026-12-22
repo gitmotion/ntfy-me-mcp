@@ -17,6 +17,15 @@ import {
 
 const logger = Logger.getInstance();
 
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Fetches cached messages from an ntfy server
  * 
@@ -126,9 +135,16 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
     if (!rawResponse) return null;
 
     // Process the response as line-delimited JSON
-    const messageData: MessageData[] = rawResponse
-      .split('\n') // Split by newlines
-      .filter((line: string) => line.trim().length > 0) // Remove empty lines
+    const lines = rawResponse.split('\n').filter((line: string) => line.trim().length > 0);
+
+    // A web page, e.g. a login page or the wrong server, is not an empty topic (#69).
+    if (lines.length > 0 && !lines.some(isJson)) {
+      throw new Error(
+        "Failed to fetch ntfy messages: not an answer from ntfy. Check that the server address (NTFY_URL) is an ntfy server."
+      );
+    }
+
+    const messageData: MessageData[] = lines
       .map((line: string) => {
         let parsedLine: unknown;
 

@@ -1,5 +1,6 @@
 import { type FetchToolInput } from "../schemas/fetchTool.schema.js";
 import { type NotifyToolInput } from "../schemas/notifyTool.schema.js";
+import { publishReceiptSchema } from "../schemas/publishReceipt.schema.js";
 import {
     toolHandlerConfigSchema,
     type ToolHandlerConfig,
@@ -39,6 +40,15 @@ function normalizeUrlForComparison(value: string): string {
 
 function isRedirect(status: number): boolean {
     return status >= 300 && status < 400;
+}
+
+/** Whether the answer to a publish is ntfy's confirmation that it stored the message (#69). */
+function isPublishConfirmed(body: string): boolean {
+    try {
+        return publishReceiptSchema.safeParse(JSON.parse(body)).success;
+    } catch {
+        return false;
+    }
 }
 
 export function createToolHandlers(config: ToolHandlerConfig = {}) {
@@ -344,6 +354,17 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                     `Failed to send ntfy notification. Status code: ${response.status}` +
                     (emailRecipient ? describeEmailFailure(response.status) : "") +
                     (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "")
+                );
+            }
+
+            if (!isPublishConfirmed(await response.text())) {
+                // After a 301, 302 or 303, fetch repeats the POST as a GET, and ntfy
+                // answers that with its web app and a 200.
+                throw new Error(
+                    "Failed to send ntfy notification: not confirmed. " +
+                    (response.redirected
+                        ? "The server redirected the request, so it was probably not published. Set NTFY_URL to the server's final address, for example https:// instead of http://."
+                        : "The answer didn't come from ntfy, so it was probably not published. Check that the server address (NTFY_URL) is an ntfy server.")
                 );
             }
 

@@ -80,6 +80,14 @@ describe("messageDataSchema", () => {
         });
     });
 
+    it("accepts a file attached by link, which has only a name and url (#69)", () => {
+        const attachment = { name: "a.png", url: "https://example.com/a.png" };
+
+        expect(messageDataSchema.parse({ id: "a", time: 1, event: "message", topic: "t", attachment }).attachment).toEqual(
+            attachment
+        );
+    });
+
     it("rejects invalid attachment data", () => {
         expect(() =>
             messageDataSchema.parse({
