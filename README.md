@@ -555,7 +555,7 @@ TypeScript typing.",
     </tr>
     <tr>
       <td valign="top"><code>url</code></td>
-      <td valign="top">Custom ntfy server URL. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
+      <td valign="top">Address of another ntfy server, without a path. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
       <td valign="top">No</td>
       <td valign="top"><i>Default: <code>NTFY_URL</code></i></td>
     </tr>
@@ -719,7 +719,7 @@ AI assistants understand various ways to request message fetching:
   <tbody>
     <tr>
       <td valign="top"><code>url</code></td>
-      <td valign="top">Custom ntfy server URL. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
+      <td valign="top">Address of another ntfy server, without a path. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
       <td valign="top">No</td>
       <td valign="top"><i>Default: <code>NTFY_URL</code></i></td>
     </tr>
@@ -795,8 +795,8 @@ Both tools return human-readable `content` for the model and a machine-readable 
 
 ntfy-me-mcp treats every tool argument as untrusted, because it comes from a model that may have read prompt-injected content.
 
-- **URLs:** only `http://` and `https://` server URLs are accepted, from both the `url` argument and `NTFY_URL`. URLs with embedded credentials (`https://user:pass@…`) are rejected; use `NTFY_TOKEN` or `accessToken`.
-- **Startup checks:** a missing or invalid `NTFY_TOPIC`, or an invalid `NTFY_URL` (not http(s), or containing `user:pass@`), stops the server at startup. The error names the variable and is written to stderr, which your MCP client shows in its server log. The server checks these before logging `NTFY_URL`, so embedded credentials never reach the log.
+- **URLs:** only `http://` and `https://` server URLs without a query (`?`) or fragment (`#`) are accepted, from both the `url` argument and `NTFY_URL`. URLs with embedded credentials (`https://user:pass@…`) are rejected; use `NTFY_TOKEN` or `accessToken`.
+- **Startup checks:** a missing or invalid `NTFY_TOPIC`, or an invalid `NTFY_URL` (not http(s), or containing `user:pass@`, `?` or `#`), stops the server at startup. The error names the variable and is written to stderr, which your MCP client shows in its server log. The server checks these before logging `NTFY_URL`, so embedded credentials never reach the log.
 - **Tokens and logs:** access tokens must be printable ASCII without spaces. Errors are written to stderr with bearer values and URL credentials redacted.
 - **Topics:** letters, numbers, `_` and `-` only, up to 128 characters.
 - **Error messages:** only a fixed set of known-safe messages reaches the model. Everything else is replaced with a generic message, so attacker-controlled text is never reflected back (see [#13](https://github.com/gitmotion/ntfy-me-mcp/issues/13)).
@@ -804,7 +804,7 @@ ntfy-me-mcp treats every tool argument as untrusted, because it comes from a mod
 - **Destination control:** by default, every notification and fetch goes to `NTFY_TOPIC` on `NTFY_URL`. The agent is never offered the `topic` or `url` parameters, so a prompt-injected call can't send your messages, or your topic name (which is effectively a password on public ntfy.sh), anywhere else (see [#21](https://github.com/gitmotion/ntfy-me-mcp/issues/21)).
   - `NTFY_TOPICS_ALLOWLIST=alerts,builds` lets the agent choose among the topics you actually subscribe to, plus `NTFY_TOPIC`, and no other topic (see [#34](https://github.com/gitmotion/ntfy-me-mcp/issues/34)). Any other topic is rejected before a request is made, with no silent fallback. These topic names, **including `NTFY_TOPIC`**, appear in the tool schema, so the model and your MCP client can see them. Without an allowlist, the tool schema never contains a topic name. On public ntfy.sh, a topic name works like a password, so only use the allowlist with names you're comfortable sharing with them, or with protected topics.
   - `NTFY_ALLOW_TOPIC_OVERRIDE=true` and `NTFY_ALLOW_URL_OVERRIDE=true` opt back in to any topic or server, independently. If `NTFY_TOPICS_ALLOWLIST` is also set, it wins over `NTFY_ALLOW_TOPIC_OVERRIDE`.
-  - A per-call `url` with a query (`?`) or fragment (`#`) is rejected, because ntfy also reads settings such as the email recipient from the query.
+  - A per-call `url` can only be a server's address, such as `https://ntfy.example.com`. A path is rejected and that server's redirects aren't followed, because ntfy has other addresses that publish to any topic or email anyone.
   - Even with url overrides on, `NTFY_TOKEN` and `NTFY_EMAIL` are only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
 - **Tokens:** prefer your client's secret input (e.g. VS Code `${input:…}`) or an environment variable over hardcoding `NTFY_TOKEN` in a config file you share.
 

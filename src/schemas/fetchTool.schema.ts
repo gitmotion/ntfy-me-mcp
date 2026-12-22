@@ -7,7 +7,7 @@ export const fetchToolInputSchema = z.object({
         .string()
         .optional()
         .describe(
-            "Optional custom ntfy server URL (defaults to NTFY_URL env var or https://ntfy.sh). NTFY_TOKEN is only sent to NTFY_URL; use accessToken for other servers"
+            "Optional address of another ntfy server, without a path (defaults to NTFY_URL env var or https://ntfy.sh). NTFY_TOKEN is only sent to NTFY_URL; use accessToken for other servers"
         ),
     topic: createOptionalNtfyTopicSchema(
         "Optional custom ntfy topic/channel to get messages from (defaults to NTFY_TOPIC env var)"

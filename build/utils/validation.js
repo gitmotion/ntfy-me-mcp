@@ -28,6 +28,28 @@ export function validateNtfyUrl(url, fieldName = "ntfyUrl") {
         throw new Error(`Invalid ${fieldName}: a query (?) or fragment (#) is not supported.`);
     }
 }
+/**
+ * Checks a per-call url and reduces it to the server it names (#25). An agent may
+ * choose which server a request goes to, and nothing else about the request: ntfy
+ * has endpoints under other paths that publish to any topic or email anyone.
+ *
+ * @param url The per-call url argument
+ * @returns The server's origin, e.g. "https://ntfy.example.com"
+ * @throws Error with an "Invalid url:" message if it's more than a server's address
+ */
+export function parseServerUrl(url) {
+    validateNtfyUrl(url, "url");
+    const { origin, pathname } = new URL(url);
+    if (pathname !== "/") {
+        throw new Error("Invalid url: a path is not supported. Give only the server's address, such as https://ntfy.example.com.");
+    }
+    return origin;
+}
+/**
+ * Added to the error when a redirect isn't followed. A server the agent chose could
+ * redirect to any address, NTFY_URL's own endpoints included (#25).
+ */
+export const REDIRECT_NOT_FOLLOWED_HINT = ". The server redirects, which isn't followed for a per-call url. Use the server's final address.";
 /** ntfy shows at most this many action buttons per notification (#29). */
 export const NTFY_MAX_ACTIONS = 3;
 /**
@@ -226,11 +248,11 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
     }
     return fallbackMessage;
 }
-// ntfy's own check on X-Email takes one bare address: it answers 400 to
-// "Name <address>" and to a list, and drops the notification. Stricter on what
-// ntfy passes on but mail servers refuse: angle brackets, "mailto:", and quotes
-// around the value, which `docker --env-file` keeps.
-const EMAIL_ADDRESS_PATTERN = /^(?!mailto:|')[^\s,;<>"]+@[^\s,;<>"']+$/i;
+// One bare address. ntfy answers 400 to "Name <address>" and to a list, and drops
+// the notification. It accepts "mailto:a@b.c", a@b.c in brackets or in quotes
+// (which `docker --env-file` keeps) and "a@b.c.", but mail servers refuse those,
+// and then nobody is told.
+const EMAIL_ADDRESS_PATTERN = /^(?!')[^\s,;:<>"()[\]\\@]+@[^\s,;:<>"'()[\]\\@]*[^\s,;:<>"'()[\]\\@.]$/;
 /** Values ntfy reads as "the account's own verified address". */
 const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
 /**
