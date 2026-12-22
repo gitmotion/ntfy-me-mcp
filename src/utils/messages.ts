@@ -8,7 +8,12 @@ import {
   ntfyFetchOptionsSchema,
   type NtfyFetchOptions,
 } from '../schemas/ntfyFetchOptions.schema.js';
-import { validateAccessToken, validateNtfyTopic, validateNtfyUrl } from './validation.js';
+import {
+  REDIRECT_NOT_FOLLOWED_HINT,
+  validateAccessToken,
+  validateNtfyTopic,
+  validateNtfyUrl,
+} from './validation.js';
 
 const logger = Logger.getInstance();
 
@@ -93,7 +98,10 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
     );
 
     // Make the API call
-    const response = await fetch(endpoint.toString(), { headers });
+    const response = await fetch(endpoint.toString(), {
+      headers,
+      redirect: parsedOptions.followRedirects ? 'follow' : 'manual',
+    });
 
     if (!response.ok) {
       // Handle authentication errors
@@ -106,7 +114,8 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
 
       // Handle other errors
       throw new Error(
-        `Failed to fetch ntfy messages. Status code: ${response.status}`
+        `Failed to fetch ntfy messages. Status code: ${response.status}` +
+        (response.status >= 300 && response.status < 400 ? REDIRECT_NOT_FOLLOWED_HINT : '')
       );
     }
 

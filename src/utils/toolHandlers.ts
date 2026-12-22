@@ -13,7 +13,9 @@ import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
 import {
     NTFY_MESSAGE_SIZE_LIMIT,
+    REDIRECT_NOT_FOLLOWED_HINT,
     isSameOrigin,
+    parseServerUrl,
     sanitizeErrorMessage,
     validateNtfyTopic,
     validateAttachUrl,
@@ -35,6 +37,10 @@ function normalizeUrlForComparison(value: string): string {
     }
 }
 
+function isRedirect(status: number): boolean {
+    return status >= 300 && status < 400;
+}
+
 export function createToolHandlers(config: ToolHandlerConfig = {}) {
     const parsedConfig = toolHandlerConfigSchema.parse(config);
     const getDefaultTopic = parsedConfig.getDefaultTopic ?? (() => undefined);
@@ -46,18 +52,20 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
 
+    /** NTFY_URL, or the bare origin of another server if the agent may choose one. */
     function resolveUrl(url?: string): string {
-        if (url && allowUrlOverride) {
-            return url;
-        }
-
         const defaultUrl = getDefaultUrl();
-        if (url?.trim() && normalizeUrlForComparison(url) !== normalizeUrlForComparison(defaultUrl)) {
-            logger.warn(
-                "Ignoring the per-call url: url overrides are disabled. Set NTFY_ALLOW_URL_OVERRIDE=true to allow them."
-            );
+        if (!url?.trim() || normalizeUrlForComparison(url) === normalizeUrlForComparison(defaultUrl)) {
+            return defaultUrl;
         }
 
+        if (allowUrlOverride) {
+            return parseServerUrl(url.trim());
+        }
+
+        logger.warn(
+            "Ignoring the per-call url: url overrides are disabled. Set NTFY_ALLOW_URL_OVERRIDE=true to allow them."
+        );
         return defaultUrl;
     }
 
@@ -187,7 +195,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
      * of it when it can't send the email, so say how to get the rest through.
      */
     function describeEmailFailure(status: number): string {
-        if (status >= 300 && status < 400) {
+        if (isRedirect(status)) {
             return ". The NTFY_URL server redirects, and NTFY_EMAIL is not passed on to another address. Set NTFY_URL to the final address, or send again with email: false.";
         }
         if (status === 400) {
@@ -284,6 +292,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 headers["X-Click"] = encodeHeaderValue(clickUrl);
             }
 
+            const onDefaultServer = isSameOrigin(url, getDefaultUrl());
             const emailRecipient = resolveEmail(url, email);
             if (emailRecipient) {
                 headers["X-Email"] = encodeHeaderValue(emailRecipient);
@@ -302,9 +311,10 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 method: "POST",
                 body: message,
                 headers,
-                // fetch would repeat X-Email to wherever a redirect points; it only
-                // drops Authorization.
-                redirect: emailRecipient ? "manual" : "follow",
+                // Only the operator's server may send the request on elsewhere, and
+                // never with X-Email: fetch would repeat it, as it only drops
+                // Authorization.
+                redirect: onDefaultServer && !emailRecipient ? "follow" : "manual",
             });
 
             if (!response.ok) {
@@ -320,7 +330,8 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
                 throw new Error(
                     `Failed to send ntfy notification. Status code: ${response.status}` +
-                    (emailRecipient ? describeEmailFailure(response.status) : "")
+                    (emailRecipient ? describeEmailFailure(response.status) : "") +
+                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "")
                 );
             }
 
@@ -379,6 +390,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
             const messageRecords = await fetchMessages({
                 url,
+                followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
                 token,
                 since: sinceSetting,

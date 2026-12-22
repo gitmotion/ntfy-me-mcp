@@ -541,6 +541,8 @@ describe("parseEmailRecipient (#25)", () => {
         ["yes", "yes"],
         ["TRUE", "yes"],
         ["o'brien+alerts@mail.example.co", "o'brien+alerts@mail.example.co"],
+        ["root@localhost", "root@localhost"],
+        ["bob@münchen.de", "bob@münchen.de"],
         ["1", "yes"],
     ])("accepts %j", (value, expected) => {
         expect(parseEmailRecipient(value)).toBe(expected);
@@ -559,6 +561,15 @@ describe("parseEmailRecipient (#25)", () => {
         '"alice@example.com"',
         "'alice@example.com'",
         "mailto:alice@example.com",
+        "SMTP:alice@example.com",
+        "'alice@example.com",
+        "alice@example.com'",
+        '"alice@example.com',
+        "(alice@example.com)",
+        "[alice@example.com]",
+        "alice@@example.com",
+        "alice@example.com.",
+        "alice@example.com\\",
         "alice@example.com\nbob@example.com",
         "alice",
         "no",
@@ -575,6 +586,12 @@ describe("parseEmailRecipient (#25)", () => {
 });
 
 describe("validateStartupConfig", () => {
+    it.each(["https://ntfy.sh/?email=victim@example.net", "https://ntfy.sh/#"])("refuses NTFY_URL %s", (url) => {
+        expect(() => validateStartupConfig("my-topic", url)).toThrow(
+            "Invalid NTFY_URL: a query (?) or fragment (#) is not supported."
+        );
+    });
+
     it("accepts valid topic and default url", () => {
         const config = validateStartupConfig("my-topic");
         expect(config).toEqual({ topic: "my-topic", url: "https://ntfy.sh" });

@@ -13,7 +13,7 @@ export const notifyToolInputSchema = z.object({
         .string()
         .optional()
         .describe(
-            "Optional custom ntfy URL (defaults to NTFY_URL env var or https://ntfy.sh). NTFY_TOKEN is only sent to NTFY_URL; use accessToken for other servers"
+            "Optional address of another ntfy server, without a path (defaults to NTFY_URL env var or https://ntfy.sh). NTFY_TOKEN is only sent to NTFY_URL; use accessToken for other servers"
         ),
     topic: createOptionalNtfyTopicSchema(
         "Optional custom ntfy topic (defaults to NTFY_TOPIC env var)"
