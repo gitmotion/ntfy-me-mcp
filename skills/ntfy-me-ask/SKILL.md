@@ -31,7 +31,7 @@ Ask one question with a few fixed answers, and say what happens without a reply.
 
 ## 2. Poll
 
-Right after sending it, fetch the last minute and find your own question by its title. Note its `id`:
+Right after sending it, fetch the last minute and find your own question by its title. If several match, it is the last one. Note its `id`:
 
 ```json
 {
@@ -47,7 +47,7 @@ Then fetch what came after it, with that `id`:
 }
 ```
 
-- **Only read messages that come after your question.** ntfy can also return ones from the same second, your question included, and ones you have already seen. Skip those by `id`.
+- **An answer is a message listed after your question**, in the first fetch or a later one. Skip your question and everything that was listed before it: ntfy can return those again.
 - Wait about 15 seconds before the first check, then 30 to 60 seconds between checks. Stop after the time you promised, 10 minutes or so.
 
 If you can choose a topic, ask and poll on the same one.
