@@ -210,7 +210,7 @@ describe("fetchMessages", () => {
         mockFetch.mockResolvedValueOnce(createResponse({ text }));
         await expect(fetchMessages(options)).resolves.toBeNull();
 
-        for (const contentType of ["text/html", ""]) {
+        for (const contentType of ["text/html", "application/json", ""]) {
             mockFetch.mockResolvedValueOnce(createResponse({ text, contentType }));
             await expect(fetchMessages(options)).rejects.toThrow("not an answer from ntfy.");
         }

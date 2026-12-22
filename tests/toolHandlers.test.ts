@@ -232,6 +232,7 @@ describe("createToolHandlers", () => {
             ["the ntfy web app or a login page", "<!doctype html><html></html>"],
             ["an empty body", ""],
             ["another JSON API", '{"ok":true}'],
+            ["another JSON API, cut short", '{"error":"login requ'],
             ["an ntfy event that isn't a message", '{"id":"a","event":"open"}'],
             ["a message without an id", '{"id":"","event":"message"}'],
             ["JSON null", "null"],
@@ -275,7 +276,7 @@ describe("createToolHandlers", () => {
             expect(redirected).not.toContain("NTFY_TOKEN");
         });
 
-        it.each([413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
+        it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
             mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
 
             expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.error).toBe(
@@ -306,7 +307,7 @@ describe("createToolHandlers", () => {
 
             const { error } = (await buildHandlers().handleNotifyTool(notify)).structuredContent;
 
-            expect(error).toContain("it may or may not have been delivered. The server redirected the request:");
+            expect(error).toContain("it may or may not have been delivered. Check with ntfy_me_fetch before sending it again. The server redirected the request:");
             errorSpy.mockRestore();
         });
 

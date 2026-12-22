@@ -62,7 +62,7 @@ async function assertPublished(response: Response): Promise<void> {
         logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
         throw new Error(
             response.redirected
-                ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered.${describeRedirect(response)}`
+                ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
                 : `${notConfirmed} ${PROBABLY_DELIVERED}`
         );
     }

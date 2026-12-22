@@ -81,10 +81,11 @@ const REDIRECT_FOLLOWED_HINT =
 
 /**
  * What to add to an error when fetch followed a redirect to get there (#69). Nothing
- * for a status the redirect can't have caused: a size, rate or server problem.
+ * for a status the redirect can't have caused: a bad argument, or a size, rate or
+ * server problem.
  */
 export function describeRedirect({ redirected, status }: { redirected: boolean; status: number }): string {
-    return redirected && status !== 413 && status !== 429 && status < 500 ? REDIRECT_FOLLOWED_HINT : "";
+    return redirected && status !== 400 && status !== 413 && status !== 429 && status < 500 ? REDIRECT_FOLLOWED_HINT : "";
 }
 
 /** Replaces the token advice when a redirect was followed: fetch drops the token there. */
