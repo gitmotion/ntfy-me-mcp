@@ -23,6 +23,8 @@ export function createToolHandlers(config = {}) {
     const getDefaultTopic = parsedConfig.getDefaultTopic ?? (() => undefined);
     const getDefaultUrl = parsedConfig.getDefaultUrl ?? (() => "https://ntfy.sh");
     const getDefaultToken = parsedConfig.getDefaultToken ?? (() => undefined);
+    const getDefaultEmail = parsedConfig.getDefaultEmail ?? (() => undefined);
+    const emailByDefault = parsedConfig.emailByDefault ?? false;
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
@@ -80,8 +82,44 @@ export function createToolHandlers(config = {}) {
         logger.warn("Not sending NTFY_TOKEN: the request URL is not on the NTFY_URL server. Pass accessToken to authenticate with another server.");
         return { token: undefined, withheldDefaultToken: true };
     }
+    /**
+     * The X-Email recipient for this call, or undefined for no email (#25). It is
+     * always NTFY_EMAIL, and like NTFY_TOKEN it only goes to NTFY_URL's server: a
+     * per-call url must not reveal the operator's address to another server. A
+     * call that asks for email and can't have it fails rather than silently
+     * dropping it; one that only inherits NTFY_EMAIL_DEFAULT is sent without it.
+     */
+    function resolveEmail(url, email) {
+        if (!(email ?? emailByDefault)) {
+            return undefined;
+        }
+        const recipient = getDefaultEmail();
+        if (!recipient) {
+            throw new Error("Invalid email configuration: email was requested, but NTFY_EMAIL is not configured. Nothing was sent; send again without email.");
+        }
+        if (isSameOrigin(url, getDefaultUrl())) {
+            return recipient;
+        }
+        if (email) {
+            throw new Error("Invalid email configuration: email is only available on the NTFY_URL server. Nothing was sent; send again without email.");
+        }
+        logger.warn("Not emailing this notification: the request URL is not on the NTFY_URL server.");
+        return undefined;
+    }
+    /**
+     * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
+     * first image in the message.
+     */
+    function resolveAttachment(message, attach) {
+        if (attach === undefined) {
+            return detectImageUrl(message);
+        }
+        const url = attach.trim();
+        return url ? validateAttachUrl(url) : undefined;
+    }
+    const EMAIL_REJECTED_HINT = "This notification also asked for an email, which the ntfy server may not have enabled or may not allow for NTFY_EMAIL. Send again with email: false to skip the email.";
     const WITHHELD_TOKEN_HINT = "NTFY_TOKEN is only sent to the NTFY_URL server; pass the 'accessToken' parameter to authenticate with this server.";
-    async function handleNotifyTool({ title, message, url: customUrl, topic: customTopic, accessToken, priority, tags, markdown, actions, click, attach, filename, icon, }) {
+    async function handleNotifyTool({ title, message, url: customUrl, topic: customTopic, accessToken, priority, tags, markdown, actions, click, attach, filename, icon, email, }) {
         try {
             const url = resolveUrl(customUrl);
             const topic = resolveTopic(customTopic);
@@ -98,38 +136,27 @@ export function createToolHandlers(config = {}) {
             if (priority) {
                 headers.Priority = priority;
             }
-            // Resolve attachment URL (#27): explicit parameter wins, blank ("") or false
-            // explicitly disables, otherwise auto-detect from message.
-            let attachUrl;
-            if (attach === undefined) {
-                attachUrl = detectImageUrl(message);
-            }
-            else if (attach === false || attach.trim() === "") {
-                attachUrl = undefined;
-            }
-            else {
-                const trimmedAttach = attach.trim();
-                validateAttachUrl(trimmedAttach);
-                attachUrl = trimmedAttach;
-            }
+            const attachUrl = resolveAttachment(message, attach);
             if (attachUrl) {
                 headers["X-Attach"] = encodeHeaderValue(attachUrl);
             }
-            const trimmedFilename = filename?.trim();
-            if (trimmedFilename) {
-                headers["X-Filename"] = encodeHeaderValue(trimmedFilename);
+            // Never without an attachment: ntfy then takes the message itself as
+            // the file, and the user sees only "You received a file" (#27).
+            const attachmentName = filename?.trim();
+            if (attachmentName && attachUrl) {
+                headers["X-Filename"] = encodeHeaderValue(attachmentName);
+            }
+            else if (attachmentName) {
+                logger.warn("Ignoring filename: this notification has no attachment.");
             }
             const iconUrl = icon?.trim();
             if (iconUrl) {
-                validateIconUrl(iconUrl);
-                headers["X-Icon"] = encodeHeaderValue(iconUrl);
+                headers["X-Icon"] = encodeHeaderValue(validateIconUrl(iconUrl));
             }
             if (actions) {
                 validateViewActions(actions);
             }
-            // Do not produce a duplicate view action for the attached image URL (#27).
-            const viewActions = actions ||
-                processActions(message, attachUrl ? [attachUrl] : []);
+            const viewActions = actions || processActions(message, attachUrl);
             const shouldUseMarkdown = markdown !== undefined ? markdown : detectMarkdown(message);
             if (shouldUseMarkdown) {
                 headers["X-Markdown"] = "true";
@@ -146,10 +173,15 @@ export function createToolHandlers(config = {}) {
                 validateClickUrl(clickUrl);
                 headers["X-Click"] = encodeHeaderValue(clickUrl);
             }
+            const emailRecipient = resolveEmail(url, email);
+            if (emailRecipient) {
+                headers["X-Email"] = encodeHeaderValue(emailRecipient);
+            }
             const cleanEndpoint = endpoint.trim();
             logger.info(`Sending notification to ${cleanEndpoint}` +
                 `${shouldUseMarkdown ? " with Markdown formatting" : ""}` +
-                `${viewActions.length > 0 ? ` and ${viewActions.length} view action(s)` : ""}`);
+                `${viewActions.length > 0 ? ` and ${viewActions.length} view action(s)` : ""}` +
+                `${emailRecipient ? " and forwarding to email" : ""}`);
             const response = await fetch(cleanEndpoint, {
                 method: "POST",
                 body: message,
@@ -163,7 +195,12 @@ export function createToolHandlers(config = {}) {
                             : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
                                 "or set the NTFY_TOKEN environment variable."));
                 }
-                throw new Error(`Failed to send ntfy notification. Status code: ${response.status}`);
+                // ntfy refuses the whole notification when it can't send the email:
+                // 400 (email off, or address not allowed) or 429 (daily email limit).
+                const emailHint = emailRecipient && (response.status === 400 || response.status === 429)
+                    ? `. ${EMAIL_REJECTED_HINT}`
+                    : "";
+                throw new Error(`Failed to send ntfy notification. Status code: ${response.status}${emailHint}`);
             }
             return {
                 content: [

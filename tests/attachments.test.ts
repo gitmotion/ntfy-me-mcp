@@ -86,6 +86,46 @@ describe("detectImageUrl (#27)", () => {
         });
     });
 
+    it("keeps parentheses inside a markdown image link", () => {
+        expect(detectImageUrl("![logo](https://example.com/Logo_(2026).png)")).toBe(
+            "https://example.com/Logo_(2026).png"
+        );
+    });
+
+    it("supports reference-style markdown images", () => {
+        expect(detectImageUrl("![chart][1]\n\n[1]: https://example.com/chart.png")).toBe(
+            "https://example.com/chart.png"
+        );
+    });
+
+    it.each([
+        "`![cat](https://example.com/cat.png)`",
+        "```\ncurl -O https://example.com/cat.png\n```",
+        "    https://example.com/indented-code.png",
+    ])("ignores images inside code: %j", (text) => {
+        expect(detectImageUrl(text)).toBeUndefined();
+    });
+
+    it.each([
+        "![cat](https://alice:SECRET@example.com/cat.png)",
+        "https://alice:SECRET@example.com/cat.png",
+        "![cat](http://localhost:3000/cat.png)",
+        "http://localhost:3000/cat.png",
+        "example.com/cat.png",
+        "![cat](/cat.png)",
+    ])("never picks %s, and moves on to the next image", (url) => {
+        expect(detectImageUrl(`${url} text`)).toBeUndefined();
+        expect(detectImageUrl(`${url} then https://example.com/next.png`)).toBe("https://example.com/next.png");
+    });
+
+    it("stays fast on a hostile message", () => {
+        const start = performance.now();
+        detectImageUrl("![".repeat(20_000));
+
+        // About 0.1 s; a backtracking pattern takes seconds and blocks the server.
+        expect(performance.now() - start).toBeLessThan(2_000);
+    });
+
     describe("multiple images (first wins)", () => {
         it("picks the first markdown image when multiple markdown images exist", () => {
             const text = "![first](https://example.com/1.png) and ![second](https://example.com/2.png)";

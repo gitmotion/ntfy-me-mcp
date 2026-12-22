@@ -220,7 +220,7 @@ describe("tool input schemas and destination overrides (#21)", () => {
 
             expect(result.success).toBe(false);
             const messages = JSON.stringify(result.error?.issues ?? []);
-            expect(messages).toContain("Invalid attach url: only http:// and https:// URLs are supported.");
+            expect(messages).toContain("Invalid attach url: only http:// and https:// links are supported.");
             expect(messages).not.toContain("injected");
             expect(messages).not.toContain("javascript");
         });
@@ -253,7 +253,7 @@ describe("tool input schemas and destination overrides (#21)", () => {
 
             expect(result.success).toBe(false);
             const messages = JSON.stringify(result.error?.issues ?? []);
-            expect(messages).toContain("Invalid icon url: only http:// and https:// URLs are supported.");
+            expect(messages).toContain("Invalid icon url: only http:// and https:// links are supported.");
             expect(messages).not.toContain("injected");
             expect(messages).not.toContain("javascript");
         });
@@ -269,4 +269,3 @@ describe("tool input schemas and destination overrides (#21)", () => {
         });
     });
 });
-

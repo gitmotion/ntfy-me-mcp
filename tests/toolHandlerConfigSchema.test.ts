@@ -32,6 +32,14 @@ describe("toolHandlerConfigSchema", () => {
         expect(() => toolHandlerConfigSchema.parse({ allowUrlOverride: 1 })).toThrow();
     });
 
+    it("accepts the email settings and rejects a non-boolean emailByDefault (#25)", () => {
+        const parsed = toolHandlerConfigSchema.parse({ getDefaultEmail: () => "yes", emailByDefault: true });
+
+        expect(parsed.getDefaultEmail?.()).toBe("yes");
+        expect(parsed.emailByDefault).toBe(true);
+        expect(() => toolHandlerConfigSchema.parse({ emailByDefault: "true" })).toThrow();
+    });
+
     it("rejects a non-boolean allowTopicOverride", () => {
         expect(() =>
             toolHandlerConfigSchema.parse({ allowTopicOverride: "true" })

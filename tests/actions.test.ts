@@ -109,19 +109,34 @@ describe('processActions', () => {
         expect(result[1].url).toBe('https://api.example.com/v2');
     });
 
-    describe('excludeUrls (#27)', () => {
-        it('excludes specified URLs from generating view actions', () => {
-            const text = 'Check image https://example.com/cat.png and doc https://example.com/doc';
-            const result = processActions(text, ['https://example.com/cat.png']);
-            expect(result).toHaveLength(1);
-            expect(result[0].url).toBe('https://example.com/doc');
+    it.each([
+        ['Done, see https://example.com/run.', 'https://example.com/run'],
+        ['(see https://example.com/run).', 'https://example.com/run'],
+        ['Did you check https://example.com/run?', 'https://example.com/run'],
+        ['[wiki](https://example.com/A_(b))', 'https://example.com/A_(b)'],
+        ['https://example.com/A_(b)', 'https://example.com/A_(b)'],
+        ['https://example.com/run?id=1&x=.y', 'https://example.com/run?id=1&x=.y'],
+    ])('links to the URL without what surrounds it: %s', (text, url) => {
+        expect(processActions(text).map((action) => action.url)).toEqual([url]);
+    });
+
+    describe('the attached image (#27)', () => {
+        it('gets no button, and the next links take its place', () => {
+            const text = 'https://example.com/cat.png https://example.com/1 https://example.com/2 https://example.com/3';
+            const result = processActions(text, 'https://example.com/cat.png');
+            expect(result.map(({ url }) => url)).toEqual([
+                'https://example.com/1',
+                'https://example.com/2',
+                'https://example.com/3',
+            ]);
         });
 
-        it('returns empty array when all URLs are excluded', () => {
-            const text = 'Only an image: https://example.com/cat.png';
-            const result = processActions(text, ['https://example.com/cat.png']);
-            expect(result).toEqual([]);
+        it.each([
+            ['https://Example.com/cat.png', 'https://example.com/cat.png'],
+            ['![cat](https://example.com/cat_(1).png)', 'https://example.com/cat_(1).png'],
+            ['Screenshot: https://example.com/cat.png.', 'https://example.com/cat.png'],
+        ])('is recognized in %s', (text, attachedUrl) => {
+            expect(processActions(text, attachedUrl)).toEqual([]);
         });
     });
 });
-

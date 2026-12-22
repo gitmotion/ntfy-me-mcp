@@ -38,29 +38,65 @@ export function validateNtfyUrl(url: string, fieldName = "ntfyUrl"): void {
 export const NTFY_MAX_ACTIONS = 3;
 
 /**
- * Validates a view action's link: http(s) only, no embedded credentials (#29).
- * The messages are fixed, so nothing the agent sent is echoed back.
+ * The rule for links the receiving device opens or loads: http(s) only, no
+ * embedded credentials. The messages are fixed, so nothing the agent sent is
+ * echoed back.
  *
- * @param url The link the action button opens
- * @throws Error with an "Invalid action url:" message if the link isn't allowed
+ * @returns The normalized URL. ntfy drops a notification whose attachment or
+ * icon doesn't start with a lowercase "http://" or "https://", which the URL
+ * parser is more lenient about.
  */
-export function validateActionUrl(url: string): void {
+function validateHttpLink(url: string, field: "action" | "attach" | "icon"): string {
     let parsed: URL;
     try {
         parsed = new URL(url);
     } catch {
         throw new Error(
-            "Invalid action url: not a valid URL. Only http:// and https:// links are supported."
+            `Invalid ${field} url: not a valid URL. Only http:// and https:// links are supported.`
         );
     }
 
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("Invalid action url: only http:// and https:// links are supported.");
+        throw new Error(`Invalid ${field} url: only http:// and https:// links are supported.`);
     }
 
     if (parsed.username || parsed.password) {
-        throw new Error("Invalid action url: links with embedded credentials are not supported.");
+        throw new Error(`Invalid ${field} url: links with embedded credentials are not supported.`);
     }
+
+    return parsed.href;
+}
+
+/**
+ * Validates a view action's link (#29).
+ *
+ * @param url The link the action button opens
+ * @throws Error with an "Invalid action url:" message if the link isn't allowed
+ */
+export function validateActionUrl(url: string): void {
+    validateHttpLink(url, "action");
+}
+
+/**
+ * Validates the attachment link, X-Attach (#27).
+ *
+ * @param url The link to the file or image
+ * @returns The normalized link to send
+ * @throws Error with an "Invalid attach url:" message if the link isn't allowed
+ */
+export function validateAttachUrl(url: string): string {
+    return validateHttpLink(url, "attach");
+}
+
+/**
+ * Validates the notification icon link, X-Icon (#27).
+ *
+ * @param url The link to the icon
+ * @returns The normalized link to send
+ * @throws Error with an "Invalid icon url:" message if the link isn't allowed
+ */
+export function validateIconUrl(url: string): string {
+    return validateHttpLink(url, "icon");
 }
 
 /** Schemes a notification's click link may use (#26), as ntfy's click action supports. */
@@ -94,59 +130,6 @@ export function validateClickUrl(url: string): void {
         throw new Error("Invalid click url: links with embedded credentials are not supported.");
     }
 }
-
-/**
- * Validates an attachment link (X-Attach): http(s) only, no embedded credentials (#27).
- * The messages are fixed, so nothing the agent sent is echoed back.
- *
- * @param url The link to the attachment
- * @throws Error with an "Invalid attach url:" message if the link isn't allowed
- */
-export function validateAttachUrl(url: string): void {
-    let parsed: URL;
-    try {
-        parsed = new URL(url);
-    } catch {
-        throw new Error(
-            "Invalid attach url: not a valid URL. Only http:// and https:// URLs are supported."
-        );
-    }
-
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("Invalid attach url: only http:// and https:// URLs are supported.");
-    }
-
-    if (parsed.username || parsed.password) {
-        throw new Error("Invalid attach url: URLs with embedded credentials are not supported.");
-    }
-}
-
-/**
- * Validates an icon link (X-Icon): http(s) only, no embedded credentials (#27).
- * The messages are fixed, so nothing the agent sent is echoed back.
- *
- * @param url The link to the icon
- * @throws Error with an "Invalid icon url:" message if the link isn't allowed
- */
-export function validateIconUrl(url: string): void {
-    let parsed: URL;
-    try {
-        parsed = new URL(url);
-    } catch {
-        throw new Error(
-            "Invalid icon url: not a valid URL. Only http:// and https:// URLs are supported."
-        );
-    }
-
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("Invalid icon url: only http:// and https:// URLs are supported.");
-    }
-
-    if (parsed.username || parsed.password) {
-        throw new Error("Invalid icon url: URLs with embedded credentials are not supported.");
-    }
-}
-
 
 /**
  * Enforces the view-action rules at request-building time, the same rules the
@@ -319,6 +302,7 @@ export function sanitizeErrorMessage(
             error.message.startsWith("Invalid click url:") ||
             error.message.startsWith("Invalid attach url:") ||
             error.message.startsWith("Invalid icon url:") ||
+            error.message.startsWith("Invalid email configuration:") ||
             error.message.startsWith("Authentication failed when sending notification.") ||
             error.message.startsWith("Authentication failed when fetching messages.") ||
             error.message.startsWith("Failed to send ntfy notification. Status code:") ||
@@ -331,6 +315,41 @@ export function sanitizeErrorMessage(
     }
 
     return fallbackMessage;
+}
+
+// ntfy's own check on X-Email, plus no angle brackets. It takes one bare address:
+// ntfy answers 400 to "Name <address>" and to a list, and drops the notification.
+const EMAIL_ADDRESS_PATTERN = /^[^\s,;<>]+@[^\s,;<>]+$/;
+
+/** Values ntfy reads as "the account's own verified address". */
+const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
+
+/**
+ * Validates NTFY_EMAIL (#25): one bare email address, or yes/true/1 for the ntfy
+ * account's verified address. The message is fixed, so the address is never
+ * echoed into logs.
+ *
+ * @param value The raw NTFY_EMAIL value
+ * @returns The recipient to send as X-Email, or undefined when unset or blank
+ * @throws Error starting with "Invalid NTFY_EMAIL:" when ntfy would reject it
+ */
+export function parseEmailRecipient(value?: string): string | undefined {
+    const recipient = value?.trim();
+    if (!recipient) {
+        return undefined;
+    }
+
+    if (ACCOUNT_EMAIL_VALUES.has(recipient.toLowerCase())) {
+        return "yes";
+    }
+
+    if (hasUnresolvedPlaceholder(recipient) || !EMAIL_ADDRESS_PATTERN.test(recipient)) {
+        throw new Error(
+            'Invalid NTFY_EMAIL: set one plain email address (user@example.com), or "yes" for your ntfy account\'s verified address.'
+        );
+    }
+
+    return recipient;
 }
 
 const ACCESS_TOKEN_PATTERN = /^[\x21-\x7e]+$/;

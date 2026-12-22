@@ -1,75 +1,49 @@
-import { cleanUrl, URL_PATTERN } from "./actions.js";
+import MarkdownIt from "markdown-it";
+import { validateAttachUrl } from "./validation.js";
 
-// Markdown image syntax: ![alt](url) or ![alt](url "title")
-const MARKDOWN_IMAGE_PATTERN =
-    /!\[([^\]]*)\]\(\s*(https?:\/\/[^\s\)]+?)(?:\s+["'][^"']*["'])?\s*\)/gi;
+const IMAGE_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
 
-const SUPPORTED_IMAGE_EXTENSIONS = [
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".webp",
-] as const;
+// linkify also reports bare URLs as links; only ones that spell out http(s)://.
+const parser = new MarkdownIt({ linkify: true });
+parser.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
 
-/**
- * Checks whether a URL points to an image with a supported extension (.png, .jpg, .jpeg, .gif, .webp).
- * Query parameters and hash fragments are ignored when checking the path extension.
- */
-function isBareImageUrl(url: string): boolean {
+/** The URL to attach, or undefined if it isn't allowed or a phone could never load it. */
+function toAttachableUrl(url: string | number | null): URL | undefined {
     try {
-        const parsed = new URL(url);
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-            return false;
-        }
+        const parsed = new URL(validateAttachUrl(String(url ?? "")));
 
-        const pathname = parsed.pathname.toLowerCase();
-        return SUPPORTED_IMAGE_EXTENSIONS.some((ext) => pathname.endsWith(ext));
+        // "localhost" and other bare host names mean nothing to the receiving device.
+        return parsed.hostname.includes(".") ? parsed : undefined;
     } catch {
-        return false;
+        return undefined;
     }
 }
 
 /**
- * Detects an image URL in message text for use as an attachment (#27).
- *
- * Checks markdown image syntax ![alt](url) first, then bare URLs ending in
- * .png, .jpg, .jpeg, .gif, or .webp (query string allowed). When multiple
- * images are present, the first one found wins.
+ * Finds the image in a message to attach to the notification (#27): the first
+ * markdown image, else the first link or bare URL whose path ends in .png,
+ * .jpg, .jpeg, .gif or .webp. A URL that `attach` wouldn't accept is skipped,
+ * and so is anything inside code.
  *
  * @param text The message body to scan
- * @returns The first detected image URL, or undefined if none found
+ * @returns The image URL, or undefined if there is none
  */
 export function detectImageUrl(text: string): string | undefined {
-    if (!text) {
-        return undefined;
-    }
+    let linkedImage: string | undefined;
 
-    // 1. Markdown image syntax ![alt](url) first
-    const markdownMatches = Array.from(text.matchAll(new RegExp(MARKDOWN_IMAGE_PATTERN)));
-    for (const match of markdownMatches) {
-        const rawUrl = match[2];
-        if (rawUrl) {
-            const cleaned = cleanUrl(rawUrl);
-            try {
-                const parsed = new URL(cleaned);
-                if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-                    return cleaned;
-                }
-            } catch {
-                // Ignore invalid URLs
+    for (const token of parser.parse(text, {}).flatMap(({ children }) => children ?? [])) {
+        if (token.type === "image") {
+            const image = toAttachableUrl(token.attrGet("src"));
+            if (image) {
+                return image.href;
+            }
+        } else if (token.type === "link_open" && !linkedImage) {
+            const link = toAttachableUrl(token.attrGet("href"));
+            if (link && IMAGE_PATH_PATTERN.test(link.pathname)) {
+                linkedImage = link.href;
             }
         }
     }
 
-    // 2. Bare URLs ending in .png|.jpg|.jpeg|.gif|.webp
-    const urlMatches = Array.from(text.matchAll(new RegExp(URL_PATTERN)));
-    for (const match of urlMatches) {
-        const cleaned = cleanUrl(match[0]);
-        if (isBareImageUrl(cleaned)) {
-            return cleaned;
-        }
-    }
-
-    return undefined;
+    return linkedImage;
 }

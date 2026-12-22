@@ -40,6 +40,52 @@ describe("ntfy_me against a real ntfy server", () => {
         });
     });
 
+    it("attaches an image and icon, and filename never swallows the message (#27)", async () => {
+        const topic = uniqueTopic("e2e_attach");
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });
+
+        const results = [
+            await callTool(session, "ntfy_me", {
+                title: "Detected",
+                message: "Chart: ![chart](https://example.com/chart_(1).png)",
+                filename: "chart.png",
+                icon: "https://example.com/icon.png",
+            }),
+            await callTool(session, "ntfy_me", { title: "No image", message: "the build failed", filename: "log.txt" }),
+        ];
+
+        expect(results.map(({ isError }) => Boolean(isError))).toEqual([false, false]);
+        const messages = await pollTopic(ntfyUrl, topic);
+        expect(messages.find(({ title }) => title === "Detected")).toMatchObject({
+            message: "Chart: ![chart](https://example.com/chart_(1).png)",
+            attachment: { name: "chart.png", url: "https://example.com/chart_(1).png" },
+            icon: "https://example.com/icon.png",
+        });
+        const plain = messages.find(({ title }) => title === "No image");
+        expect(plain?.message).toBe("the build failed");
+        expect(plain?.attachment).toBeUndefined();
+    });
+
+    it("explains a notification the server refused because of the email, and email: false gets it through (#25)", async () => {
+        const topic = uniqueTopic("e2e_email");
+        // This ntfy has no smtp-sender settings, like most self-hosted servers.
+        session = await connect({
+            NTFY_URL: ntfyUrl,
+            NTFY_TOPIC: topic,
+            NTFY_EMAIL: "alice@example.com",
+            NTFY_EMAIL_DEFAULT: "true",
+        });
+
+        const refused = await callTool(session, "ntfy_me", { title: "T", message: "with email" });
+        const sent = await callTool(session, "ntfy_me", { title: "T", message: "without email", email: false });
+
+        expect(refused.isError).toBe(true);
+        expect(refused.content[0].text).toContain("Status code: 400. This notification also asked for an email");
+        expect(sent.isError).toBeFalsy();
+        expect((await pollTopic(ntfyUrl, topic)).map(({ message }) => message)).toEqual(["without email"]);
+        expect(session.stderr()).not.toContain("alice@example.com");
+    });
+
     it("delivers non-ASCII title, message, tags and action labels intact (#18)", async () => {
         const topic = uniqueTopic("e2e_unicode");
         session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });

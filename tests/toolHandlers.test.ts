@@ -401,7 +401,7 @@ describe("createToolHandlers", () => {
             expect(headers["X-Attach"]).toBe("https://example.com/explicit.jpg");
         });
 
-        it.each(["", "   ", false as unknown as string])(
+        it.each(["", "   "])(
             "sends no X-Attach when auto-detection is disabled via %j",
             async (disabledAttach) => {
                 mockFetch.mockResolvedValueOnce(createResponse());
@@ -486,6 +486,53 @@ describe("createToolHandlers", () => {
             expect(headers["X-Filename"]).toBe("cat_photo.png");
         });
 
+        it("names an auto-detected attachment, and drops filename when there is no attachment", async () => {
+            mockFetch.mockResolvedValue(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            const call = { title: "T", priority: "default" as const, filename: "shot.png" };
+            await handleNotifyTool({ ...call, message: "See https://example.com/a.png" });
+            await handleNotifyTool({ ...call, message: "no image here" });
+            await handleNotifyTool({ ...call, message: "See https://example.com/a.png", attach: "" });
+
+            const [named, noImage, disabled] = mockFetch.mock.calls.map(([, init]) => init?.headers);
+            expect(named).toMatchObject({ "X-Attach": "https://example.com/a.png", "X-Filename": "shot.png" });
+            // ntfy would turn the message itself into a file.
+            expect(noImage).not.toHaveProperty("X-Filename");
+            expect(disabled).not.toHaveProperty("X-Filename");
+        });
+
+        it.each(["![x](https://alice:SECRET@example.com/a.png)", "https://alice:SECRET@example.com/a.png"])(
+            "never attaches a link with embedded credentials found in the message: %s",
+            async (message) => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({ title: "T", message, priority: "default" });
+
+                expect(result.isError).toBeUndefined();
+                expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Attach");
+            }
+        );
+
+        it("sends attach and icon links in the form ntfy accepts", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "m",
+                priority: "default",
+                attach: "HTTPS://example.com/a.png",
+                icon: "HTTPS://example.com/i.png",
+            });
+
+            expect(mockFetch.mock.calls[0][1]?.headers).toMatchObject({
+                "X-Attach": "https://example.com/a.png",
+                "X-Icon": "https://example.com/i.png",
+            });
+        });
+
         it("sends explicit icon URL as X-Icon header", async () => {
             mockFetch.mockResolvedValueOnce(createResponse());
 
@@ -541,6 +588,117 @@ describe("createToolHandlers", () => {
                 expect(mockFetch).not.toHaveBeenCalled();
             }
         );
+    });
+
+    describe("email forwarding (#25)", () => {
+        const notify = { title: "T", message: "m", priority: "default" as const };
+        const sentHeaders = () => mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+
+        it.each([
+            ["email: true", { email: true }, {}],
+            ["emailByDefault", {}, { emailByDefault: true }],
+        ])("sends X-Email to the configured recipient with %s", async (_name, args, config) => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            const result = await handleNotifyTool({ ...notify, ...args });
+
+            expect(result.isError).toBeUndefined();
+            expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
+        });
+
+        it.each([
+            ["email is omitted", {}, {}],
+            ["email: false overrides emailByDefault", { email: false }, { emailByDefault: true }],
+        ])("sends no X-Email when %s", async (_name, args, config) => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            await handleNotifyTool({ ...notify, ...args });
+
+            expect(sentHeaders()).not.toHaveProperty("X-Email");
+        });
+
+        it("encodes a non-ASCII address like other header values (#18)", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "andré@example.com" });
+            await handleNotifyTool({ ...notify, email: true });
+
+            expect(sentHeaders()["X-Email"]).toBe(
+                `=?UTF-8?B?${Buffer.from("andré@example.com").toString("base64")}?=`
+            );
+        });
+
+        it("fails without sending when email is requested but no recipient is configured", async () => {
+            vi.stubEnv("NTFY_EMAIL", "from-process-env@example.com");
+            try {
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({ ...notify, email: true });
+
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent).toEqual({
+                    success: false,
+                    error: "Invalid email configuration: email was requested, but NTFY_EMAIL is not configured. Nothing was sent; send again without email.",
+                });
+                expect(mockFetch).not.toHaveBeenCalled();
+            } finally {
+                vi.unstubAllEnvs();
+            }
+        });
+
+        describe("on a server other than NTFY_URL", () => {
+            const elsewhere = { ...notify, url: "https://other.example.com" };
+            const config = { getDefaultEmail: () => "alice@example.com", allowUrlOverride: true };
+
+            it("refuses email: true without contacting that server", async () => {
+                const { handleNotifyTool } = buildHandlers(config);
+                const result = await handleNotifyTool({ ...elsewhere, email: true });
+
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent.error).toBe(
+                    "Invalid email configuration: email is only available on the NTFY_URL server. Nothing was sent; send again without email."
+                );
+                expect(mockFetch).not.toHaveBeenCalled();
+            });
+
+            it("sends without the address when email is only on by default", async () => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers({ ...config, emailByDefault: true });
+                const result = await handleNotifyTool(elsewhere);
+
+                expect(result.isError).toBeUndefined();
+                expect(mockFetch.mock.calls[0][0]).toBe("https://other.example.com/default_topic");
+                expect(JSON.stringify(sentHeaders())).not.toContain("alice@example.com");
+                expect(sentHeaders()).not.toHaveProperty("X-Email");
+            });
+
+            it("still emails when the per-call url is the NTFY_URL server", async () => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers(config);
+                await handleNotifyTool({ ...notify, url: "https://ntfy.sh/", email: true });
+
+                expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
+            });
+        });
+
+        it.each([
+            [400, true, true],
+            [429, true, true],
+            [500, true, false],
+            [400, false, false],
+        ])("on a %i with email: %s, mentions the email: %s", async (status, email, mentioned) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
+            const { error } = (await handleNotifyTool({ ...notify, email })).structuredContent;
+
+            expect(error).toContain(`Failed to send ntfy notification. Status code: ${status}`);
+            expect(error?.includes("Send again with email: false")).toBe(mentioned);
+            expect(error).not.toContain("alice@example.com");
+        });
     });
 
     describe("topic override (#21)", () => {

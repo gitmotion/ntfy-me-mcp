@@ -229,3 +229,53 @@ describe("server tool list and the topic allowlist (#34)", () => {
         expect(stderr).not.toContain("running on stdio");
     });
 });
+
+describe("server tool list: email (#25)", () => {
+    it("offers email on ntfy_me as a boolean property and not on ntfy_me_fetch", async () => {
+        const tools = await listTools({});
+        const email = tools.find((tool) => tool.name === "ntfy_me")?.inputSchema.properties.email;
+
+        expect(email?.type).toBe("boolean");
+        expect(
+            Object.keys(
+                tools.find((tool) => tool.name === "ntfy_me_fetch")?.inputSchema.properties ?? {}
+            )
+        ).not.toContain("email");
+    });
+
+    it.each([
+        [{ NTFY_EMAIL: "Alice <alice@example.com>" }, "Invalid NTFY_EMAIL: set one plain email address"],
+        [{ NTFY_EMAIL_DEFAULT: "true" }, "NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL"],
+    ])("fails at startup with %j", async (env, message) => {
+        const { exitCode, stdout, stderr } = await startupFailure(env as Record<string, string>);
+
+        expect(exitCode).toBe(1);
+        expect(stdout).toBe("");
+        expect(stderr).toContain(message);
+        expect(stderr).not.toContain("alice");
+        expect(stderr).not.toContain("running on stdio");
+    });
+
+    it("says email is on at startup without logging the address", async () => {
+        const { stderr } = await exchange({ NTFY_EMAIL: "alice@example.com", NTFY_EMAIL_DEFAULT: "true" }, [
+            { method: "tools/list" },
+        ]);
+
+        expect(stderr).toContain("Every notification is also emailed to NTFY_EMAIL");
+        expect(stderr).not.toContain("alice@example.com");
+    });
+});
+
+describe("server tool list: attach, filename and icon (#27)", () => {
+    it("offers them on ntfy_me as plain optional strings and not on ntfy_me_fetch", async () => {
+        const tools = await listTools({});
+        const notify = tools.find((tool) => tool.name === "ntfy_me")?.inputSchema;
+        const fetchProperties = tools.find((tool) => tool.name === "ntfy_me_fetch")?.inputSchema.properties;
+
+        for (const name of ["attach", "filename", "icon"]) {
+            expect(notify?.properties[name]?.type).toBe("string");
+            expect(notify?.properties[name]?.anyOf).toBeUndefined();
+            expect(fetchProperties).not.toHaveProperty(name);
+        }
+    });
+});
