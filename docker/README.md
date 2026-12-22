@@ -11,10 +11,10 @@ The image runs the stdio server as a non-root user on Node 24 (Alpine), for `lin
 Your MCP client starts the container and talks to it over stdin and stdout, so `-i` is required and `-t` must not be used. To check that the image runs:
 
 ```bash
-docker run -i --rm -e NTFY_TOPIC=your-ntfy-topic gitmotion/ntfy-me-mcp:latest
+docker run -i --rm --init -e NTFY_TOPIC=your-ntfy-topic gitmotion/ntfy-me-mcp:latest
 ```
 
-It logs `ntfy-me-mcp running on stdio` and waits for a client. Press Ctrl+C to stop it.
+It logs `ntfy-me-mcp running on stdio` and waits for a client. Press Ctrl+C to stop it (`--init` makes that work; MCP clients stop the server by closing stdin, so they don't need it).
 
 On ntfy.sh, anyone who knows a topic name can read it and publish to it, so pick one that is hard to guess, or use a protected topic with an access token.
 
@@ -81,13 +81,13 @@ VS Code uses `servers` instead of `mcpServers`, and can prompt for the token and
 }
 ```
 
-To reach an ntfy server running on the same machine, use `http://host.docker.internal:<port>` as `NTFY_URL`: inside the container, `localhost` is the container itself. On Linux, also add `"--add-host=host.docker.internal:host-gateway"` to `args`, before the image name.
+To reach an ntfy server running on the same machine, use `http://host.docker.internal:<port>` as `NTFY_URL`: inside the container, `localhost` is the container itself. On Linux, also add `"--add-host=host.docker.internal:host-gateway"` to `args`, before the image name, and make sure ntfy isn't published on `127.0.0.1` only.
 
 ## Environment variables
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `NTFY_TOPIC` | Yes | none | Topic to publish to and read from. Letters, numbers, `_` and `-`, up to 128 characters |
+| `NTFY_TOPIC` | Yes | none | Topic to publish to and read from. Letters, numbers, `_` and `-`, up to 64 characters |
 | `NTFY_URL` | No | `https://ntfy.sh` | ntfy server URL (`http://` or `https://`) |
 | `NTFY_TOKEN` | No | none | Access token for protected topics. Only ever sent to the `NTFY_URL` server |
 | `NTFY_TOPICS_ALLOWLIST` | No | none | Comma-separated topics the agent may choose from, plus `NTFY_TOPIC` |
@@ -103,7 +103,7 @@ Every parameter is described in the [full documentation](https://github.com/gitm
 
 ## Tags and registries
 
-- `latest`, plus one tag per release (for example `1.5.0`)
+- `latest`, plus a version tag (for example `1.5.0`) and a `sha-<commit>` tag for each release
 - Docker Hub: `gitmotion/ntfy-me-mcp`
 - GitHub Container Registry: `ghcr.io/gitmotion/ntfy-me-mcp`
 
