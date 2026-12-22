@@ -406,14 +406,14 @@ Create a `.env` file by copying the example: `cp .env.example .env` — see [`.e
 | `NTFY_ALLOW_TOPIC_OVERRIDE` | No | `false` | Set to `true` to let the agent choose a per-call `topic`. When off (the default), the `topic` parameter isn't offered to the agent and every notification and fetch uses `NTFY_TOPIC` |
 | `NTFY_TOPICS_ALLOWLIST` | No | — | Comma-separated topics you subscribe to, e.g. `alerts,builds,deploys`. When set, the agent may send to or fetch from `NTFY_TOPIC` or one of these topics, and no other topic. The `topic` parameter is offered as a list of exactly those topics. Takes precedence over `NTFY_ALLOW_TOPIC_OVERRIDE`. An invalid entry, or a value that lists no topics (e.g. `,`), stops the server at startup |
 | `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | Set to `true` to let the agent choose a per-call server `url`. When off (the default), the `url` parameter isn't offered and every request goes to `NTFY_URL`. Even when on, `NTFY_TOKEN` is only sent to `NTFY_URL` |
-| `NTFY_EMAIL` | No | — | The address notifications can also be emailed to: one plain address (`user@example.com`), or `yes` for your ntfy account's verified address (needs `NTFY_TOKEN`). The agent can ask for an email but never choose the address. An invalid value stops the server at startup. See [Email](#email) |
+| `NTFY_EMAIL` | No | — | The address notifications can also be emailed to: one plain address (`user@example.com`), or `yes` for the verified address of the ntfy account `NTFY_TOKEN` belongs to. The agent can ask for an email but never choose the address. An invalid value stops the server at startup. See [Email](#email) |
 | `NTFY_EMAIL_DEFAULT` | No | `false` | Set to `true` to email every notification unless a call passes `email: false`. Needs `NTFY_EMAIL`: without it the server stops at startup |
 
 ### Email
 
 ntfy can also [email a notification](https://docs.ntfy.sh/publish/#e-mail-notifications). Set `NTFY_EMAIL`, and the agent can ask for it with `email: true`; or set `NTFY_EMAIL_DEFAULT=true` to email everything.
 
-- **The address is yours, not the agent's.** It only comes from `NTFY_EMAIL`, so a prompt-injected agent can't send mail to anyone else. It's never logged, and it's only sent to the `NTFY_URL` server: with `NTFY_ALLOW_URL_OVERRIDE=true`, a notification to another server is never emailed.
+- **The address is yours, not the agent's.** It only comes from `NTFY_EMAIL`, so a prompt-injected agent can't send mail to anyone else. With `yes`, a call that brings its own `accessToken` is never emailed, because ntfy would use that account's address. It's never logged, and it's only sent to the `NTFY_URL` server: with `NTFY_ALLOW_URL_OVERRIDE=true`, a notification to another server is never emailed.
 - **Your ntfy server must have email enabled.** Self-hosted servers need the [`smtp-sender-*` settings](https://docs.ntfy.sh/config/#e-mail-notifications). ntfy.sh limits how many emails you can send per day.
 - **If the server refuses the email, it drops the whole notification**, not just the email. The tool then returns an error that says how to send it without the email. A success means ntfy accepted the notification, not that the email arrived.
 - **`NTFY_URL` must be the server's final address.** A notification with an email isn't sent on when the server redirects, for example from `http://` to `https://`.

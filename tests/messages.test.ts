@@ -107,6 +107,18 @@ describe("fetchMessages", () => {
         expect(mockFetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["follow", "manual"]);
     });
 
+    it.each([
+        [404, false],
+        [500, false],
+        [304, true],
+    ])("says nothing about redirects on a %i with followRedirects: %s", async (status, followRedirects) => {
+        mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+        await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts", followRedirects })).rejects.toThrow(
+            new Error(`Failed to fetch ntfy messages. Status code: ${status}`)
+        );
+    });
+
     it("RFC 2047-encodes non-ASCII filter values (#18)", async () => {
         mockFetch.mockResolvedValueOnce(createResponse({ text: "" }));
 

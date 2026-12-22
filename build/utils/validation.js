@@ -46,7 +46,7 @@ export function parseServerUrl(url) {
     validateNtfyUrl(url, "url");
     const { origin, pathname } = new URL(url);
     if (pathname !== "/") {
-        throw new Error("Invalid url: a path is not supported. Give only the server's address, such as https://ntfy.example.com.");
+        throw new Error("Invalid url: a path is not supported. Give only the server's address, such as https://ntfy.example.com, or leave url out to use NTFY_URL.");
     }
     return origin;
 }
@@ -292,7 +292,8 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
 // the notification. It accepts "mailto:a@b.c", a@b.c in brackets or in quotes
 // (which `docker --env-file` keeps) and "a@b.c.", but mail servers refuse those,
 // and then nobody is told.
-const EMAIL_ADDRESS_PATTERN = /^(?!')[^\s,;:<>"()[\]\\@]+@[^\s,;:<>"'()[\]\\@]*[^\s,;:<>"'()[\]\\@.]$/;
+const EMAIL_PART = String.raw `[^\s\p{C}.,;:<>()\[\]\\@"“”${"`"}]+`;
+const EMAIL_ADDRESS_PATTERN = new RegExp(`^(?!')${EMAIL_PART}(?:\\.${EMAIL_PART})*@(?!.*')${EMAIL_PART}(?:\\.${EMAIL_PART})*$`, "u");
 /** Values ntfy reads as "the account's own verified address". */
 const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
 /**
