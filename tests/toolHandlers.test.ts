@@ -322,6 +322,290 @@ describe("createToolHandlers", () => {
         );
     });
 
+    describe("email forwarding (#25)", () => {
+        const notify = { title: "T", message: "m", priority: "default" as const };
+        const sentHeaders = () => mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+
+        it.each([
+            ["email: true", { email: true }, {}],
+            ["emailByDefault", {}, { emailByDefault: true }],
+        ])("sends X-Email to the configured recipient with %s", async (_name, args, config) => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            const result = await handleNotifyTool({ ...notify, ...args });
+
+            expect(result.isError).toBeUndefined();
+            expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
+        });
+
+        it.each([
+            ["email is omitted", {}, {}],
+            ["email: false overrides emailByDefault", { email: false }, { emailByDefault: true }],
+        ])("sends no X-Email when %s", async (_name, args, config) => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            await handleNotifyTool({ ...notify, ...args });
+
+            expect(sentHeaders()).not.toHaveProperty("X-Email");
+        });
+
+        it("encodes a non-ASCII address like other header values (#18)", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "andré@example.com" });
+            await handleNotifyTool({ ...notify, email: true });
+
+            expect(sentHeaders()["X-Email"]).toBe(
+                `=?UTF-8?B?${Buffer.from("andré@example.com").toString("base64")}?=`
+            );
+        });
+
+        it("fails without sending when email is requested but no recipient is configured", async () => {
+            vi.stubEnv("NTFY_EMAIL", "from-process-env@example.com");
+            try {
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({ ...notify, email: true });
+
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent).toEqual({
+                    success: false,
+                    error: "Invalid email configuration: email was requested, but NTFY_EMAIL is not configured. Nothing was sent; send again without email.",
+                });
+                expect(mockFetch).not.toHaveBeenCalled();
+            } finally {
+                vi.unstubAllEnvs();
+            }
+        });
+
+        describe("on a server other than NTFY_URL", () => {
+            const elsewhere = { ...notify, url: "https://other.example.com" };
+            const config = { getDefaultEmail: () => "alice@example.com", allowUrlOverride: true };
+
+            it("refuses email: true without contacting that server", async () => {
+                const { handleNotifyTool } = buildHandlers(config);
+                const result = await handleNotifyTool({ ...elsewhere, email: true });
+
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent.error).toBe(
+                    "Invalid email configuration: email is only available on the NTFY_URL server. Nothing was sent; send again without email."
+                );
+                expect(mockFetch).not.toHaveBeenCalled();
+            });
+
+            it("sends without the address, and logs it, when email is only on by default", async () => {
+                const warnSpy = vi.spyOn(Logger.getInstance(), "warn").mockImplementation(() => undefined);
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers({ ...config, emailByDefault: true });
+                const result = await handleNotifyTool(elsewhere);
+
+                expect(result.isError).toBeUndefined();
+                expect(mockFetch.mock.calls[0][0]).toBe("https://other.example.com/default_topic");
+                expect(JSON.stringify(sentHeaders())).not.toContain("alice@example.com");
+                expect(sentHeaders()).not.toHaveProperty("X-Email");
+                expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("Not emailing this notification"));
+                warnSpy.mockRestore();
+            });
+
+            it("still emails when the per-call url is the NTFY_URL server", async () => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers(config);
+                await handleNotifyTool({ ...notify, url: "https://ntfy.sh/", email: true });
+
+                expect(sentHeaders()["X-Email"]).toBe("alice@example.com");
+            });
+        });
+
+        // ntfy emails "yes" to the account that sends the request.
+        describe("with NTFY_EMAIL=yes, when the call brings its own accessToken", () => {
+            const config = { getDefaultEmail: () => "yes" };
+
+            it("refuses email: true, so the agent can't pick the recipient", async () => {
+                const { handleNotifyTool } = buildHandlers(config);
+                const result = await handleNotifyTool({ ...notify, email: true, accessToken: "tk_other" });
+
+                expect(result.structuredContent).toEqual({
+                    success: false,
+                    error: "Invalid email configuration: NTFY_EMAIL=yes doesn't work with a per-call accessToken. Nothing was sent; send again without email.",
+                });
+                expect(mockFetch).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ["no NTFY_TOKEN is set", { getDefaultToken: () => undefined }],
+                ["NTFY_TOKEN is set", {}],
+            ])("sends without the email when it is only on by default and %s", async (_name, token) => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers({ ...config, ...token, emailByDefault: true });
+                const result = await handleNotifyTool({ ...notify, accessToken: "tk_other" });
+
+                expect(result.isError).toBeUndefined();
+                expect(sentHeaders().Authorization).toBe("Bearer tk_other");
+                expect(sentHeaders()).not.toHaveProperty("X-Email");
+            });
+
+            it("still emails with NTFY_TOKEN, or when NTFY_EMAIL is an address", async () => {
+                mockFetch.mockResolvedValue(createResponse());
+
+                await buildHandlers(config).handleNotifyTool({ ...notify, email: true, accessToken: " " });
+                await buildHandlers({ getDefaultEmail: () => "alice@example.com" }).handleNotifyTool({
+                    ...notify,
+                    email: true,
+                    accessToken: "tk_other",
+                });
+
+                const emails = mockFetch.mock.calls.map(([, init]) => (init?.headers as Record<string, string>)["X-Email"]);
+                expect(emails).toEqual(["yes", "alice@example.com"]);
+            });
+        });
+
+        it.each([
+            [400, "Send again with email: false to skip the email"],
+            [429, "If it is the email limit"],
+            [301, "The NTFY_URL server redirects"],
+            [308, "The NTFY_URL server redirects"],
+        ])("on a %i, says how to get the notification through, only if it asked for an email", async (status, hint) => {
+            mockFetch.mockResolvedValue(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
+            const withEmail = (await handleNotifyTool({ ...notify, email: true })).structuredContent.error;
+            const without = (await handleNotifyTool({ ...notify, email: false })).structuredContent.error;
+
+            expect(withEmail).toContain(`Failed to send ntfy notification. Status code: ${status}. `);
+            expect(withEmail).toContain(hint);
+            expect(withEmail).not.toContain("alice@example.com");
+            // A resend without the email would follow the redirect, and a 301 or 302
+            // turns it into a GET that ntfy answers with 200 but doesn't publish.
+            expect(withEmail?.includes("email: false")).toBe(status >= 400);
+            expect(without).toBe(`Failed to send ntfy notification. Status code: ${status}`);
+        });
+
+        it.each([404, 500])("adds nothing to a %i, which the email can't have caused", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com" });
+            const result = await handleNotifyTool({ ...notify, email: true });
+
+            expect(result.structuredContent.error).toBe(`Failed to send ntfy notification. Status code: ${status}`);
+        });
+
+        it.each([
+            ["asked for", { email: true }, {}],
+            ["on by default", {}, { emailByDefault: true }],
+        ])("doesn't follow redirects with the address attached (%s)", async (_name, args, config) => {
+            mockFetch.mockResolvedValue(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({ getDefaultEmail: () => "alice@example.com", ...config });
+            await handleNotifyTool({ ...notify, ...args });
+            await handleNotifyTool({ ...notify, email: false });
+
+            expect(mockFetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["manual", "follow"]);
+        });
+    });
+
+    // ntfy has endpoints and query parameters that publish to any topic or email
+    // anyone, so an agent may choose the server and nothing else about the request.
+    describe("a per-call url is only a server's address (#25)", () => {
+        const notify = { title: "T", message: "m", priority: "default" as const };
+        const callBoth = async (url: string, config = {}) => {
+            const { handleNotifyTool, handleFetchTool } = buildHandlers({ allowUrlOverride: true, ...config });
+            return [await handleNotifyTool({ ...notify, url }), await handleFetchTool(fetchToolInputSchema.parse({ url }))];
+        };
+
+        it.each([
+            ["https://ntfy.sh/_matrix/push/v1", "a path"],
+            ["https://ntfy.sh/v1", "a path"],
+            ["https://ntfy.sh/other", "a path"],
+            ["https://ntfy.sh/other/", "a path"],
+            ["https://elsewhere.example.com//", "a path"],
+            ["https://ntfy.sh/%2e%2e/other", "a path"],
+            ["https://ntfy.sh\\other", "a path"],
+            ["https://ntfy.sh/\tother", "a path"],
+            ["https://elsewhere.example.com/other", "a path"],
+            ["https://ntfy.sh/other?email=victim@example.net&x=", "a query (?) or fragment (#)"],
+            ["https://ntfy.sh/?", "a query (?) or fragment (#)"],
+            ["https://ntfy.sh/other#", "a query (?) or fragment (#)"],
+        ])("refuses %j in both tools", async (url, what) => {
+            for (const { isError, structuredContent } of await callBoth(url)) {
+                expect(isError).toBe(true);
+                expect(String(structuredContent.error)).toMatch(/^Invalid url: /);
+                expect(String(structuredContent.error)).toContain(`${what} is not supported.`);
+            }
+            expect(mockFetch).not.toHaveBeenCalled();
+            expect(mockFetchMessages).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["https://Other.example.com:443/", "https://other.example.com"],
+            [" http://192.168.1.5:8080 ", "http://192.168.1.5:8080"],
+        ])("sends to the server %j names", async (url, server) => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+            mockFetchMessages.mockResolvedValueOnce(null);
+
+            await callBoth(url);
+
+            expect(mockFetch.mock.calls[0][0]).toBe(`${server}/default_topic`);
+            expect(mockFetchMessages.mock.calls[0][0].url).toBe(server);
+        });
+
+        it("accepts NTFY_URL itself when the operator gave it a path", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+            mockFetchMessages.mockResolvedValueOnce(null);
+
+            const results = await callBoth("https://example.com/ntfy/", {
+                getDefaultUrl: () => "https://example.com/ntfy",
+            });
+
+            expect(results.map(({ isError }) => isError)).toEqual([undefined, undefined]);
+            expect(mockFetch.mock.calls[0][0]).toBe("https://example.com/ntfy/default_topic");
+        });
+
+        it("means NTFY_URL, path included, when it names the same server", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+            mockFetchMessages.mockResolvedValueOnce(null);
+
+            await callBoth("https://example.com", { getDefaultUrl: () => "https://example.com/ntfy" });
+
+            expect(mockFetch.mock.calls[0][0]).toBe("https://example.com/ntfy/default_topic");
+            expect(mockFetchMessages.mock.calls[0][0].url).toBe("https://example.com/ntfy");
+        });
+
+        it.each([404, 500])("says nothing about redirects on a %i from another server", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers({ allowUrlOverride: true });
+            const result = await handleNotifyTool({ ...notify, url: "https://other.example.com" });
+
+            expect(result.structuredContent.error).toBe(`Failed to send ntfy notification. Status code: ${status}`);
+        });
+
+        it("only lets the NTFY_URL server redirect a request", async () => {
+            mockFetch.mockResolvedValue(createResponse());
+            mockFetchMessages.mockResolvedValue(null);
+
+            await callBoth("https://other.example.com");
+            await callBoth("https://ntfy.sh");
+
+            expect(mockFetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["manual", "follow"]);
+            expect(mockFetchMessages.mock.calls.map(([options]) => options.followRedirects)).toEqual([false, true]);
+        });
+
+        it.each([301, 302, 303, 307, 308])("explains a %i from another server", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            const { handleNotifyTool } = buildHandlers({ allowUrlOverride: true });
+            const result = await handleNotifyTool({ ...notify, url: "https://other.example.com" });
+
+            expect(result.structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: ${status}. The server redirects, which isn't followed for a per-call url. Use the server's final address.`
+            );
+        });
+    });
+
     describe("topic override (#21)", () => {
         it("ignores a per-call topic and uses NTFY_TOPIC when overrides are not allowed (default)", async () => {
             mockFetch.mockResolvedValueOnce(createResponse());
@@ -979,6 +1263,7 @@ describe("createToolHandlers", () => {
 
             expect(mockFetchMessages).toHaveBeenCalledWith({
                 url: "https://ntfy.sh",
+                followRedirects: true,
                 topic: "default_topic",
                 token: "env-token",
                 since: "10m",
@@ -1046,6 +1331,7 @@ describe("createToolHandlers", () => {
 
             expect(mockFetchMessages).toHaveBeenCalledWith({
                 url: "https://ntfy.sh",
+                followRedirects: true,
                 topic: "default_topic",
                 token: "env-token",
                 since: "10m",
@@ -1069,6 +1355,7 @@ describe("createToolHandlers", () => {
 
             expect(mockFetchMessages).toHaveBeenCalledWith({
                 url: "https://ntfy.sh",
+                followRedirects: true,
                 topic: "default_topic",
                 token: "env-token",
                 since: "10m",

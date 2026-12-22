@@ -37,3 +37,5 @@ CMD ["node", "build/index.js"]
 # - NTFY_TOPICS_ALLOWLIST: comma-separated topics the agent may choose from, plus NTFY_TOPIC (wins over the override below)
 # - NTFY_ALLOW_TOPIC_OVERRIDE: "true" to let the agent choose a per-call topic (default: locked to NTFY_TOPIC)
 # - NTFY_ALLOW_URL_OVERRIDE: "true" to let the agent choose a per-call server url (default: locked to NTFY_URL)
+# - NTFY_EMAIL: address notifications can also be emailed to, or "yes" for the ntfy account's verified address
+# - NTFY_EMAIL_DEFAULT: "true" to email every notification unless a call passes email: false

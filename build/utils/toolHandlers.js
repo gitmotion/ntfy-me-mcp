@@ -5,10 +5,10 @@ import { validateAccessToken } from "./validation.js";
 import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
-import { isSameOrigin, sanitizeErrorMessage, validateNtfyTopic, validateClickUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
+import { REDIRECT_NOT_FOLLOWED_HINT, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateClickUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
 const logger = Logger.getInstance();
 // Normalizes a URL for the "is this the configured server?" warning check
-// (case of scheme/host, default ports, trailing slashes). Never used for routing.
+// (case of scheme/host, default ports, trailing slashes).
 function normalizeUrlForComparison(value) {
     try {
         return new URL(value.trim()).href.replace(/\/+$/, "");
@@ -17,22 +17,31 @@ function normalizeUrlForComparison(value) {
         return value.trim().replace(/\/+$/, "");
     }
 }
+function isRedirect(status) {
+    return status >= 300 && status < 400;
+}
 export function createToolHandlers(config = {}) {
     const parsedConfig = toolHandlerConfigSchema.parse(config);
     const getDefaultTopic = parsedConfig.getDefaultTopic ?? (() => undefined);
     const getDefaultUrl = parsedConfig.getDefaultUrl ?? (() => "https://ntfy.sh");
     const getDefaultToken = parsedConfig.getDefaultToken ?? (() => undefined);
+    const getDefaultEmail = parsedConfig.getDefaultEmail ?? (() => undefined);
+    const emailByDefault = parsedConfig.emailByDefault ?? false;
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
+    /** NTFY_URL, or the bare origin of another server if the agent may choose one. */
     function resolveUrl(url) {
-        if (url && allowUrlOverride) {
-            return url;
-        }
         const defaultUrl = getDefaultUrl();
-        if (url?.trim() && normalizeUrlForComparison(url) !== normalizeUrlForComparison(defaultUrl)) {
-            logger.warn("Ignoring the per-call url: url overrides are disabled. Set NTFY_ALLOW_URL_OVERRIDE=true to allow them.");
+        if (!url?.trim() || normalizeUrlForComparison(url) === normalizeUrlForComparison(defaultUrl)) {
+            return defaultUrl;
         }
+        if (allowUrlOverride) {
+            const server = parseServerUrl(url.trim());
+            // The same server means NTFY_URL as configured, its path included.
+            return isSameOrigin(server, defaultUrl) ? defaultUrl : server;
+        }
+        logger.warn("Ignoring the per-call url: url overrides are disabled. Set NTFY_ALLOW_URL_OVERRIDE=true to allow them.");
         return defaultUrl;
     }
     function resolveTopic(topic) {
@@ -79,8 +88,59 @@ export function createToolHandlers(config = {}) {
         logger.warn("Not sending NTFY_TOKEN: the request URL is not on the NTFY_URL server. Pass accessToken to authenticate with another server.");
         return { token: undefined, withheldDefaultToken: true };
     }
+    /**
+     * The X-Email recipient for this call, or undefined for no email (#25). It is
+     * always NTFY_EMAIL, and like NTFY_TOKEN it only goes to NTFY_URL's server: a
+     * per-call url must not reveal the operator's address to another server. A
+     * call that asks for email and can't have it fails rather than silently
+     * dropping it; one that only inherits NTFY_EMAIL_DEFAULT is sent without it.
+     *
+     * "yes" means the address of whichever account sends the request. So it only
+     * works with NTFY_TOKEN: with a per-call accessToken, the agent would pick the
+     * account, and with it the recipient.
+     */
+    function resolveEmail(url, token, email) {
+        if (!(email ?? emailByDefault)) {
+            return undefined;
+        }
+        const recipient = getDefaultEmail();
+        if (!recipient) {
+            throw new Error("Invalid email configuration: email was requested, but NTFY_EMAIL is not configured. Nothing was sent; send again without email.");
+        }
+        let unavailable;
+        if (!isSameOrigin(url, getDefaultUrl())) {
+            unavailable = "email is only available on the NTFY_URL server";
+        }
+        else if (recipient === "yes" && token && token !== getDefaultToken()) {
+            unavailable = "NTFY_EMAIL=yes doesn't work with a per-call accessToken";
+        }
+        else {
+            return recipient;
+        }
+        if (email) {
+            throw new Error(`Invalid email configuration: ${unavailable}. Nothing was sent; send again without email.`);
+        }
+        logger.warn(`Not emailing this notification: ${unavailable}.`);
+        return undefined;
+    }
+    /**
+     * Why a notification that asked for an email may have failed. ntfy refuses all
+     * of it when it can't send the email, so say how to get the rest through.
+     */
+    function describeEmailFailure(status) {
+        if (isRedirect(status)) {
+            return ". The NTFY_URL server redirects, and NTFY_EMAIL is not passed on to another address. Set NTFY_URL to the final address.";
+        }
+        if (status === 400) {
+            return ". This notification also asked for an email, which the ntfy server may not have enabled or may not allow for NTFY_EMAIL. Send again with email: false to skip the email.";
+        }
+        if (status === 429) {
+            return ". A limit of the ntfy server was reached. If it is the email limit, sending again with email: false will work.";
+        }
+        return "";
+    }
     const WITHHELD_TOKEN_HINT = "NTFY_TOKEN is only sent to the NTFY_URL server; pass the 'accessToken' parameter to authenticate with this server.";
-    async function handleNotifyTool({ title, message, url: customUrl, topic: customTopic, accessToken, priority, tags, markdown, actions, click, }) {
+    async function handleNotifyTool({ title, message, url: customUrl, topic: customTopic, accessToken, priority, tags, markdown, actions, click, email, }) {
         try {
             const url = resolveUrl(customUrl);
             const topic = resolveTopic(customTopic);
@@ -117,14 +177,24 @@ export function createToolHandlers(config = {}) {
                 validateClickUrl(clickUrl);
                 headers["X-Click"] = encodeHeaderValue(clickUrl);
             }
+            const onDefaultServer = isSameOrigin(url, getDefaultUrl());
+            const emailRecipient = resolveEmail(url, token, email);
+            if (emailRecipient) {
+                headers["X-Email"] = encodeHeaderValue(emailRecipient);
+            }
             const cleanEndpoint = endpoint.trim();
             logger.info(`Sending notification to ${cleanEndpoint}` +
                 `${shouldUseMarkdown ? " with Markdown formatting" : ""}` +
-                `${viewActions.length > 0 ? ` and ${viewActions.length} view action(s)` : ""}`);
+                `${viewActions.length > 0 ? ` and ${viewActions.length} view action(s)` : ""}` +
+                `${emailRecipient ? " and forwarding to email" : ""}`);
             const response = await fetch(cleanEndpoint, {
                 method: "POST",
                 body: message,
                 headers,
+                // Only the operator's server may send the request on elsewhere, and
+                // never with X-Email: fetch would repeat it, as it only drops
+                // Authorization.
+                redirect: onDefaultServer && !emailRecipient ? "follow" : "manual",
             });
             if (!response.ok) {
                 if (response.status === 401 || response.status === 403) {
@@ -134,7 +204,9 @@ export function createToolHandlers(config = {}) {
                             : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
                                 "or set the NTFY_TOKEN environment variable."));
                 }
-                throw new Error(`Failed to send ntfy notification. Status code: ${response.status}`);
+                throw new Error(`Failed to send ntfy notification. Status code: ${response.status}` +
+                    (emailRecipient ? describeEmailFailure(response.status) : "") +
+                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : ""));
             }
             return {
                 content: [
@@ -176,6 +248,7 @@ export function createToolHandlers(config = {}) {
             const { token, withheldDefaultToken } = resolveToken(url, accessToken);
             const messageRecords = await fetchMessages({
                 url,
+                followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
                 token,
                 since: sinceSetting,

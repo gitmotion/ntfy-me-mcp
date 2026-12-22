@@ -93,10 +93,12 @@ To reach an ntfy server running on the same machine, use `http://host.docker.int
 | `NTFY_TOPICS_ALLOWLIST` | No | none | Comma-separated topics the agent may choose from, plus `NTFY_TOPIC` |
 | `NTFY_ALLOW_TOPIC_OVERRIDE` | No | `false` | `true` lets the agent choose any topic. Ignored when `NTFY_TOPICS_ALLOWLIST` is set |
 | `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | `true` lets the agent choose another ntfy server |
+| `NTFY_EMAIL` | No | none | Address notifications can also be emailed to, or `yes` for your ntfy account's verified address. Needs an ntfy server with email enabled |
+| `NTFY_EMAIL_DEFAULT` | No | `false` | `true` emails every notification unless a call opts out. Needs `NTFY_EMAIL` |
 
 ## Tools
 
-- **`ntfy_me`** sends a notification: title, message, priority (`min`, `low`, `default`, `high`, `max`), tags and emoji, markdown, action buttons and a tap link.
+- **`ntfy_me`** sends a notification: title, message, priority (`min`, `low`, `default`, `high`, `max`), tags and emoji, markdown, action buttons, a tap link and an optional email.
 - **`ntfy_me_fetch`** reads recent messages, filtered by time, id, title, text, priority or tags.
 
 Every parameter is described in the [full documentation](https://github.com/gitmotion/ntfy-me-mcp#tools--usage).

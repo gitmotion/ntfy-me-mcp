@@ -72,6 +72,7 @@ describe("fetchMessages", () => {
                     "X-Priority": "high,default",
                     "X-Tags": "ops,prod",
                 },
+                redirect: "manual",
             }
         );
         expect(result).toEqual({
@@ -92,6 +93,30 @@ describe("fetchMessages", () => {
                 },
             ],
         });
+    });
+
+    it("follows redirects only when told to, and explains one it didn't follow (#25)", async () => {
+        mockFetch.mockResolvedValueOnce(createResponse({ text: "" }));
+        await fetchMessages({ url: "https://ntfy.sh", topic: "alerts", followRedirects: true });
+        mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status: 302 }));
+        const refused = fetchMessages({ url: "https://ntfy.sh", topic: "alerts", followRedirects: false });
+
+        await expect(refused).rejects.toThrow(
+            "Failed to fetch ntfy messages. Status code: 302. The server redirects, which isn't followed for a per-call url."
+        );
+        expect(mockFetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["follow", "manual"]);
+    });
+
+    it.each([
+        [404, false],
+        [500, false],
+        [304, true],
+    ])("says nothing about redirects on a %i with followRedirects: %s", async (status, followRedirects) => {
+        mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+        await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts", followRedirects })).rejects.toThrow(
+            new Error(`Failed to fetch ntfy messages. Status code: ${status}`)
+        );
     });
 
     it("RFC 2047-encodes non-ASCII filter values (#18)", async () => {

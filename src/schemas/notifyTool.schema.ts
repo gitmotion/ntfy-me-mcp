@@ -12,7 +12,7 @@ export const notifyToolInputSchema = z.object({
         .string()
         .optional()
         .describe(
-            "Optional custom ntfy URL (defaults to NTFY_URL env var or https://ntfy.sh). NTFY_TOKEN is only sent to NTFY_URL; use accessToken for other servers"
+            "Optional address of another ntfy server, without a path (defaults to NTFY_URL env var or https://ntfy.sh). NTFY_TOKEN is only sent to NTFY_URL; use accessToken for other servers"
         ),
     topic: createOptionalNtfyTopicSchema(
         "Optional custom ntfy topic (defaults to NTFY_TOPIC env var)"
@@ -41,6 +41,12 @@ export const notifyToolInputSchema = z.object({
     click: createOptionalClickUrlSchema(
         "Optional link opened when the notification is tapped (http://, https://, mailto:, geo: or ntfy://)"
     ),
+    email: z
+        .boolean()
+        .optional()
+        .describe(
+            "Set to true to also email this notification to the address the server operator configured, or false to skip the email when it is on by default. Omit to use the operator's default"
+        ),
 });
 
 // `topic` is optional because the tool is registered without it when topic

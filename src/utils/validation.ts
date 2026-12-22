@@ -32,7 +32,43 @@ export function validateNtfyUrl(url: string, fieldName = "ntfyUrl"): void {
             `Invalid ${fieldName}: unsupported scheme. Only http:// and https:// URLs are supported.`
         );
     }
+
+    // The topic is appended to this URL, and ntfy also reads its parameters from
+    // the query: "?email=…" would email anyone, and would hide the topic (#25).
+    // Checked on the raw text, because URL drops an empty "?" or "#".
+    if (/[?#]/.test(url)) {
+        throw new Error(`Invalid ${fieldName}: a query (?) or fragment (#) is not supported.`);
+    }
 }
+
+/**
+ * Checks a per-call url and reduces it to the server it names (#25). An agent may
+ * choose which server a request goes to, and nothing else about the request: ntfy
+ * has endpoints under other paths that publish to any topic or email anyone.
+ *
+ * @param url The per-call url argument
+ * @returns The server's origin, e.g. "https://ntfy.example.com"
+ * @throws Error with an "Invalid url:" message if it's more than a server's address
+ */
+export function parseServerUrl(url: string): string {
+    validateNtfyUrl(url, "url");
+
+    const { origin, pathname } = new URL(url);
+    if (pathname !== "/") {
+        throw new Error(
+            "Invalid url: a path is not supported. Give only the server's address, such as https://ntfy.example.com, or leave url out to use NTFY_URL."
+        );
+    }
+
+    return origin;
+}
+
+/**
+ * Added to the error when a redirect isn't followed. A server the agent chose could
+ * redirect to any address, NTFY_URL's own endpoints included (#25).
+ */
+export const REDIRECT_NOT_FOLLOWED_HINT =
+    ". The server redirects, which isn't followed for a per-call url. Use the server's final address.";
 
 /** ntfy shows at most this many action buttons per notification (#29). */
 export const NTFY_MAX_ACTIONS = 3;
@@ -264,6 +300,7 @@ export function sanitizeErrorMessage(
             error.message.startsWith("Invalid action url:") ||
             error.message.startsWith("Invalid actions:") ||
             error.message.startsWith("Invalid click url:") ||
+            error.message.startsWith("Invalid email configuration:") ||
             error.message.startsWith("Authentication failed when sending notification.") ||
             error.message.startsWith("Authentication failed when fetching messages.") ||
             error.message.startsWith("Failed to send ntfy notification. Status code:") ||
@@ -276,6 +313,47 @@ export function sanitizeErrorMessage(
     }
 
     return fallbackMessage;
+}
+
+// One bare address. ntfy answers 400 to "Name <address>" and to a list, and drops
+// the notification. It accepts "mailto:a@b.c", a@b.c in brackets or in quotes
+// (which `docker --env-file` keeps) and "a@b.c.", but mail servers refuse those,
+// and then nobody is told.
+const EMAIL_PART = String.raw`[^\s\p{C}.,;:<>()\[\]\\@"“”${"`"}]+`;
+const EMAIL_ADDRESS_PATTERN = new RegExp(
+    `^(?!')${EMAIL_PART}(?:\\.${EMAIL_PART})*@(?!.*')${EMAIL_PART}(?:\\.${EMAIL_PART})*$`,
+    "u"
+);
+
+/** Values ntfy reads as "the account's own verified address". */
+const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
+
+/**
+ * Validates NTFY_EMAIL (#25): one bare email address, or yes/true/1 for the ntfy
+ * account's verified address. The message is fixed, so the address is never
+ * echoed into logs.
+ *
+ * @param value The raw NTFY_EMAIL value
+ * @returns The recipient to send as X-Email, or undefined when unset or blank
+ * @throws Error starting with "Invalid NTFY_EMAIL:" when ntfy would reject it
+ */
+export function parseEmailRecipient(value?: string): string | undefined {
+    const recipient = value?.trim();
+    if (!recipient) {
+        return undefined;
+    }
+
+    if (ACCOUNT_EMAIL_VALUES.has(recipient.toLowerCase())) {
+        return "yes";
+    }
+
+    if (hasUnresolvedPlaceholder(recipient) || !EMAIL_ADDRESS_PATTERN.test(recipient)) {
+        throw new Error(
+            'Invalid NTFY_EMAIL: set one plain email address (user@example.com), or "yes" for your ntfy account\'s verified address.'
+        );
+    }
+
+    return recipient;
 }
 
 const ACCESS_TOKEN_PATTERN = /^[\x21-\x7e]+$/;

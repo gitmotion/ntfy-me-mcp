@@ -7,6 +7,7 @@ import {
     isUnresolvedInputReference,
     validateNtfyTopic,
     validateNtfyUrl,
+    parseEmailRecipient,
     validateStartupConfig,
     sanitizeErrorMessage,
     validateActionUrl,
@@ -172,6 +173,11 @@ describe("validateClickUrl (#26)", () => {
 });
 
 describe("sanitizeErrorMessage", () => {
+    it("passes through Invalid email configuration: messages", () => {
+        const message = "Invalid email configuration: email is only available on the NTFY_URL server.";
+        expect(sanitizeErrorMessage(new Error(message), "fallback")).toBe(message);
+    });
+
     it("passes through Invalid click url: messages", () => {
         const message = "Invalid click url: only http://, https://, mailto:, geo: and ntfy:// links are supported.";
         expect(sanitizeErrorMessage(new Error(message), "fallback")).toBe(message);
@@ -438,7 +444,77 @@ describe("isSameOrigin", () => {
     });
 });
 
+describe("parseEmailRecipient (#25)", () => {
+    it.each([
+        ["user@example.com", "user@example.com"],
+        ["  user@example.com  ", "user@example.com"],
+        ["andré@example.com", "andré@example.com"],
+        ["yes", "yes"],
+        ["TRUE", "yes"],
+        ["o'brien+alerts@mail.example.co", "o'brien+alerts@mail.example.co"],
+        ["root@localhost", "root@localhost"],
+        ["first.last@mail.example.co.uk", "first.last@mail.example.co.uk"],
+        ["bob@münchen.de", "bob@münchen.de"],
+        ["1", "yes"],
+    ])("accepts %j", (value, expected) => {
+        expect(parseEmailRecipient(value)).toBe(expected);
+    });
+
+    it.each([undefined, "", "   "])("treats %j as unset", (value) => {
+        expect(parseEmailRecipient(value)).toBeUndefined();
+    });
+
+    // ntfy answers 400 to these and drops the notification.
+    it.each([
+        "Alice <alice@example.com>",
+        "<alice@example.com>",
+        "alice@example.com,bob@example.com",
+        "alice@example.com;bob@example.com",
+        '"alice@example.com"',
+        "'alice@example.com'",
+        "mailto:alice@example.com",
+        "SMTP:alice@example.com",
+        "'alice@example.com",
+        "alice@example.com'",
+        '"alice@example.com',
+        "(alice@example.com)",
+        "[alice@example.com]",
+        "alice@@example.com",
+        "alice@example.com.",
+        "alice@example..com",
+        "alice@.example.com",
+        ".alice@example.com",
+        "alice.@example.com",
+        "ali..ce@example.com",
+        "ali(ce@example.com",
+        "ali\\ce@example.com",
+        "alice@example.com\u200b",
+        "alice\u0000@example.com",
+        "“alice@example.com”",
+        "`alice@example.com`",
+        "alice@example.com\\",
+        "alice@example.com\nbob@example.com",
+        "alice",
+        "no",
+        "${NTFY_EMAIL}",
+        "${input:user@host}",
+    ])("rejects %j without echoing it", (value) => {
+        expect(() => parseEmailRecipient(value)).toThrow(/^Invalid NTFY_EMAIL: set one plain email address \(user@example\.com\), or "yes"/);
+        try {
+            parseEmailRecipient(value);
+        } catch (error) {
+            expect((error as Error).message).not.toContain("alice");
+        }
+    });
+});
+
 describe("validateStartupConfig", () => {
+    it.each(["https://ntfy.sh/?email=victim@example.net", "https://ntfy.sh/#"])("refuses NTFY_URL %s", (url) => {
+        expect(() => validateStartupConfig("my-topic", url)).toThrow(
+            "Invalid NTFY_URL: a query (?) or fragment (#) is not supported."
+        );
+    });
+
     it("accepts valid topic and default url", () => {
         const config = validateStartupConfig("my-topic");
         expect(config).toEqual({ topic: "my-topic", url: "https://ntfy.sh" });
