@@ -2,7 +2,8 @@ import { z } from "zod";
 import { createOptionalClickUrlSchema } from "./ntfyClick.schema.js";
 import { createOptionalDefaultedNtfyPrioritySchema } from "./ntfyPriority.schema.js";
 import { createAllowedTopicSchema, createOptionalNtfyTopicSchema } from "./ntfyTopic.schema.js";
-import { NTFY_MAX_ACTIONS } from "../utils/validation.js";
+import { createOptionalUrlOrBlankSchema, createOptionalUrlSchema } from "./optionalUrl.schema.js";
+import { NTFY_MAX_ACTIONS, validateAttachUrl, validateIconUrl } from "../utils/validation.js";
 import { viewActionSchema } from "./viewAction.schema.js";
 export const notifyToolInputSchema = z.object({
     title: z.string().describe("Notification title/status"),
@@ -28,6 +29,13 @@ export const notifyToolInputSchema = z.object({
         .optional()
         .describe("Optional array of view actions to add to the notification (max 3; each url must be http:// or https://)"),
     click: createOptionalClickUrlSchema("Optional link opened when the notification is tapped (http://, https://, mailto:, geo: or ntfy://)"),
+    attach: createOptionalUrlOrBlankSchema(validateAttachUrl, "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, the first image in the message is attached. Set to \"\" to attach nothing. With an attachment, the message can be at most 4096 bytes"),
+    filename: z
+        .string()
+        .optional()
+        .transform((value) => value?.trim() || undefined)
+        .describe("Optional name shown for the attachment, e.g. screenshot.png. Ignored without an attachment"),
+    icon: createOptionalUrlSchema(validateIconUrl, "Optional link (http:// or https://) to a PNG or JPEG shown as the notification's icon"),
     email: z
         .boolean()
         .optional()

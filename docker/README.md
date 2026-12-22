@@ -98,7 +98,7 @@ To reach an ntfy server running on the same machine, use `http://host.docker.int
 
 ## Tools
 
-- **`ntfy_me`** sends a notification: title, message, priority (`min`, `low`, `default`, `high`, `max`), tags and emoji, markdown, action buttons, a tap link and an optional email.
+- **`ntfy_me`** sends a notification: title, message, priority (`min`, `low`, `default`, `high`, `max`), tags and emoji, markdown, action buttons, a tap link, an image or file, an icon and an optional email.
 - **`ntfy_me_fetch`** reads recent messages, filtered by time, id, title, text, priority or tags.
 
 Every parameter is described in the [full documentation](https://github.com/gitmotion/ntfy-me-mcp#tools--usage).

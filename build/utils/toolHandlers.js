@@ -5,7 +5,8 @@ import { validateAccessToken } from "./validation.js";
 import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
-import { REDIRECT_NOT_FOLLOWED_HINT, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateClickUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
+import { detectImageUrl } from "./attachments.js";
+import { NTFY_MESSAGE_SIZE_LIMIT, REDIRECT_NOT_FOLLOWED_HINT, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
 const logger = Logger.getInstance();
 // Normalizes a URL for the "is this the configured server?" warning check
 // (case of scheme/host, default ports, trailing slashes).
@@ -124,6 +125,27 @@ export function createToolHandlers(config = {}) {
         return undefined;
     }
     /**
+     * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
+     * first image in the message. A message too long to be sent with an attachment
+     * is sent without the detected image, and refused with an explicit one, so ntfy
+     * never drops the end of it.
+     */
+    function resolveAttachment(message, attach) {
+        const url = attach?.trim();
+        if (url === "") {
+            return undefined;
+        }
+        const isTooLong = Buffer.byteLength(message) > NTFY_MESSAGE_SIZE_LIMIT;
+        if (url === undefined) {
+            return isTooLong ? undefined : detectImageUrl(message);
+        }
+        const attachUrl = validateAttachUrl(url);
+        if (isTooLong) {
+            throw new Error(`Invalid attachment: with an attachment, ntfy cuts the message off after ${NTFY_MESSAGE_SIZE_LIMIT} bytes. Nothing was sent; shorten the message, or put the link in it and set attach to "".`);
+        }
+        return attachUrl;
+    }
+    /**
      * Why a notification that asked for an email may have failed. ntfy refuses all
      * of it when it can't send the email, so say how to get the rest through.
      */
@@ -140,7 +162,7 @@ export function createToolHandlers(config = {}) {
         return "";
     }
     const WITHHELD_TOKEN_HINT = "NTFY_TOKEN is only sent to the NTFY_URL server; pass the 'accessToken' parameter to authenticate with this server.";
-    async function handleNotifyTool({ title, message, url: customUrl, topic: customTopic, accessToken, priority, tags, markdown, actions, click, email, }) {
+    async function handleNotifyTool({ title, message, url: customUrl, topic: customTopic, accessToken, priority, tags, markdown, actions, click, attach, filename, icon, email, }) {
         try {
             const url = resolveUrl(customUrl);
             const topic = resolveTopic(customTopic);
@@ -157,10 +179,27 @@ export function createToolHandlers(config = {}) {
             if (priority) {
                 headers.Priority = priority;
             }
+            const attachUrl = resolveAttachment(message, attach);
+            if (attachUrl) {
+                headers["X-Attach"] = encodeHeaderValue(attachUrl);
+            }
+            // Never without an attachment: ntfy then takes the message itself as
+            // the file, and the user sees only "You received a file" (#27).
+            const attachmentName = filename?.trim();
+            if (attachmentName && attachUrl) {
+                headers["X-Filename"] = encodeHeaderValue(attachmentName);
+            }
+            else if (attachmentName) {
+                logger.warn("Ignoring filename: this notification has no attachment.");
+            }
+            const iconUrl = icon?.trim();
+            if (iconUrl) {
+                headers["X-Icon"] = encodeHeaderValue(validateIconUrl(iconUrl));
+            }
             if (actions) {
                 validateViewActions(actions);
             }
-            const viewActions = actions || processActions(message);
+            const viewActions = actions || processActions(message, attachUrl);
             const shouldUseMarkdown = markdown !== undefined ? markdown : detectMarkdown(message);
             if (shouldUseMarkdown) {
                 headers["X-Markdown"] = "true";

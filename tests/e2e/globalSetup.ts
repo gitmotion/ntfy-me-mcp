@@ -10,6 +10,8 @@ declare module "vitest" {
     export interface ProvidedContext {
         /** An open ntfy server (anonymous read/write). */
         ntfyUrl: string;
+        /** An open ntfy server that stores attachments, so it accepts messages over its size limit. */
+        attachmentsNtfyUrl: string;
         /** An ntfy server with `deny-all` default access. */
         authNtfyUrl: string;
         /** A token for an admin user on authNtfyUrl. */
@@ -42,13 +44,14 @@ export default async function setup(project: TestProject) {
     const run = randomBytes(4).toString("hex");
     const open = `ntfy-me-e2e-open-${run}`;
     const auth = `ntfy-me-e2e-auth-${run}`;
+    const attachments = `ntfy-me-e2e-attachments-${run}`;
 
     // Ctrl-C / SIGTERM skip vitest's teardown. The signal can arrive while a
     // `docker run` is still creating a container, and a second Ctrl-C kills
     // this process group (including any cleanup child), so hand the cleanup to
     // a detached Node process that outlives the run and sweeps again later.
     const reapContainers = () => {
-        spawn(process.execPath, ["-e", REAPER, JSON.stringify([open, auth])], {
+        spawn(process.execPath, ["-e", REAPER, JSON.stringify([open, auth, attachments])], {
             detached: true,
             stdio: "ignore",
             windowsHide: true,
@@ -61,7 +64,7 @@ export default async function setup(project: TestProject) {
     // Keep the handlers until the containers are gone: a Ctrl-C during
     // teardown can kill `docker rm` before it reaches the daemon.
     const stopAll = async () => {
-        await Promise.all([stopNtfy(open), stopNtfy(auth)]);
+        await Promise.all([stopNtfy(open), stopNtfy(auth), stopNtfy(attachments)]);
         process.off("SIGINT", reapContainers);
         process.off("SIGTERM", reapContainers);
     };
@@ -74,12 +77,16 @@ export default async function setup(project: TestProject) {
                 NTFY_AUTH_FILE: "/tmp/auth.db",
                 NTFY_AUTH_DEFAULT_ACCESS: "deny-all",
             }),
+            startNtfy(attachments, {
+                NTFY_BASE_URL: "http://attachments.invalid",
+                NTFY_ATTACHMENT_CACHE_DIR: "/tmp/attachments",
+            }),
         ]);
         const failed = started.find((result) => result.status === "rejected");
         if (failed) {
             throw failed.reason;
         }
-        const [ntfyUrl, authNtfyUrl] = started.map((result) => (result as PromiseFulfilledResult<string>).value);
+        const [ntfyUrl, authNtfyUrl, attachmentsNtfyUrl] = started.map((result) => (result as PromiseFulfilledResult<string>).value);
 
         await ntfyExec(auth, { NTFY_PASSWORD: "e2e-password" }, "user", "add", "--role=admin", "e2eadmin");
         const tokenOutput = await ntfyExec(auth, {}, "token", "add", "e2eadmin");
@@ -90,6 +97,7 @@ export default async function setup(project: TestProject) {
 
         project.provide("ntfyUrl", ntfyUrl);
         project.provide("authNtfyUrl", authNtfyUrl);
+        project.provide("attachmentsNtfyUrl", attachmentsNtfyUrl);
         project.provide("authToken", authToken);
     } catch (error) {
         await stopAll();

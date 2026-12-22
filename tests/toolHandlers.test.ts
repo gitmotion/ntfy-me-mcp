@@ -322,6 +322,325 @@ describe("createToolHandlers", () => {
         );
     });
 
+    describe("attachments and icon (#27)", () => {
+        it("sends explicit attach URL as X-Attach", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Here is a message",
+                topic: undefined,
+                priority: "default",
+                attach: "https://example.com/cat.jpg",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/cat.jpg");
+        });
+
+        it("trims whitespace from explicit attach URL", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Here is a message",
+                topic: undefined,
+                priority: "default",
+                attach: "  https://example.com/cat.png\t",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/cat.png");
+        });
+
+        it("auto-detects markdown image syntax as X-Attach", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Build completed: ![Preview](https://example.com/screenshot.png)",
+                topic: undefined,
+                priority: "default",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/screenshot.png");
+        });
+
+        it("auto-detects bare image URL as X-Attach", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Check output https://example.com/chart.jpg?w=800 for results",
+                topic: undefined,
+                priority: "default",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/chart.jpg?w=800");
+        });
+
+        it("prefers explicit attach over auto-detected image in message", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Image in body: https://example.com/auto.png",
+                topic: undefined,
+                priority: "default",
+                attach: "https://example.com/explicit.jpg",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/explicit.jpg");
+        });
+
+        it.each(["", "   "])(
+            "sends no X-Attach when auto-detection is disabled via %j",
+            async (disabledAttach) => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                await handleNotifyTool({
+                    title: "T",
+                    message: "Image in body: https://example.com/auto.png",
+                    topic: undefined,
+                    priority: "default",
+                    attach: disabledAttach,
+                });
+
+                expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Attach");
+            }
+        );
+
+        it("sends no X-Attach when no image is present and attach is omitted", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Visit https://example.com/page.html",
+                topic: undefined,
+                priority: "default",
+            });
+
+            expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Attach");
+        });
+
+        it("does not produce a duplicate view action for the attached image URL", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Attached image: https://example.com/photo.jpg",
+                topic: undefined,
+                priority: "default",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/photo.jpg");
+            expect(headers).not.toHaveProperty("X-Actions");
+        });
+
+        it("keeps other URLs as view actions while deduplicating the attachment", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "Photo https://example.com/photo.png and doc https://example.com/doc",
+                topic: undefined,
+                priority: "default",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Attach"]).toBe("https://example.com/photo.png");
+            expect(headers).toHaveProperty("X-Actions");
+            const actions = JSON.parse(headers["X-Actions"]);
+            expect(actions).toEqual([
+                { action: "view", label: "Open example", url: "https://example.com/doc", clear: true },
+            ]);
+        });
+
+        it("sends explicit filename as X-Filename header", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "m",
+                topic: undefined,
+                priority: "default",
+                attach: "https://example.com/cat",
+                filename: "cat_photo.png",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Filename"]).toBe("cat_photo.png");
+        });
+
+        it("names an auto-detected attachment, and drops filename when there is no attachment", async () => {
+            mockFetch.mockResolvedValue(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            const call = { title: "T", priority: "default" as const, filename: "shot.png" };
+            await handleNotifyTool({ ...call, message: "See https://example.com/a.png" });
+            await handleNotifyTool({ ...call, message: "no image here" });
+            await handleNotifyTool({ ...call, message: "See https://example.com/a.png", attach: "" });
+
+            const [named, noImage, disabled] = mockFetch.mock.calls.map(([, init]) => init?.headers);
+            expect(named).toMatchObject({ "X-Attach": "https://example.com/a.png", "X-Filename": "shot.png" });
+            // ntfy would turn the message itself into a file.
+            expect(noImage).not.toHaveProperty("X-Filename");
+            expect(disabled).not.toHaveProperty("X-Filename");
+        });
+
+        it.each(["![x](https://alice:SECRET@example.com/a.png)", "https://alice:SECRET@example.com/a.png"])(
+            "never attaches a link with embedded credentials found in the message: %s",
+            async (message) => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({ title: "T", message, priority: "default" });
+
+                expect(result.isError).toBeUndefined();
+                expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Attach");
+            }
+        );
+
+        // ntfy delivers a longer message whole, but cuts it off when there is an attachment.
+        describe("when the message is over ntfy's 4096-byte limit", () => {
+            const image = " https://example.com/a.png";
+            const fits = "é".repeat((4096 - image.length) / 2) + image;
+
+            it("sends the whole message without the detected image", async () => {
+                mockFetch.mockResolvedValue(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                await handleNotifyTool({ title: "T", message: fits, priority: "default" });
+                await handleNotifyTool({ title: "T", message: `x${fits}`, priority: "default" });
+
+                const [atLimit, overLimit] = mockFetch.mock.calls.map(([, init]) => init);
+                expect(Buffer.byteLength(fits)).toBe(4096);
+                expect(atLimit?.headers).toHaveProperty("X-Attach");
+                expect(overLimit?.headers).not.toHaveProperty("X-Attach");
+                expect(overLimit?.body).toBe(`x${fits}`);
+            });
+
+            it("refuses an explicit attach instead of losing the end, and attach: \"\" sends it", async () => {
+                mockFetch.mockResolvedValue(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                const call = { title: "T", message: `x${fits}`, priority: "default" as const };
+                const refused = await handleNotifyTool({ ...call, attach: "https://example.com/b.png" });
+                expect(mockFetch).not.toHaveBeenCalled();
+                const sent = await handleNotifyTool({ ...call, attach: "" });
+
+                expect(refused.isError).toBe(true);
+                expect(refused.structuredContent.error).toMatch(/^Invalid attachment: .*4096 bytes\. Nothing was sent/);
+                expect(sent.isError).toBeUndefined();
+            });
+        });
+
+        it("encodes a non-ASCII filename like other header values (#18)", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "m",
+                priority: "default",
+                attach: "https://example.com/a.png",
+                filename: "图.png",
+            });
+
+            expect(mockFetch.mock.calls[0][1]?.headers).toMatchObject({
+                "X-Filename": `=?UTF-8?B?${Buffer.from("图.png").toString("base64")}?=`,
+            });
+        });
+
+        it("sends attach and icon links in the form ntfy accepts", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "m",
+                priority: "default",
+                attach: "HTTPS://example.com/a.png",
+                icon: "HTTPS://example.com/i.png",
+            });
+
+            expect(mockFetch.mock.calls[0][1]?.headers).toMatchObject({
+                "X-Attach": "https://example.com/a.png",
+                "X-Icon": "https://example.com/i.png",
+            });
+        });
+
+        it("sends explicit icon URL as X-Icon header", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "m",
+                topic: undefined,
+                priority: "default",
+                icon: "https://example.com/icon.png",
+            });
+
+            const headers = mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            expect(headers["X-Icon"]).toBe("https://example.com/icon.png");
+        });
+
+        it.each(["javascript:alert(1)", "https://alice:SECRET@example.com/cat.jpg"])(
+            "rejects attach %s before sending anything, with a sanitized error",
+            async (attach) => {
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({
+                    title: "T",
+                    message: "m",
+                    topic: undefined,
+                    priority: "default",
+                    attach,
+                });
+
+                expect(result.isError).toBe(true);
+                expect(String(result.structuredContent?.error)).toMatch(/^Invalid attach url: /);
+                expect(String(result.structuredContent?.error)).not.toContain("SECRET");
+                expect(String(result.structuredContent?.error)).not.toContain("alert");
+                expect(mockFetch).not.toHaveBeenCalled();
+            }
+        );
+
+        it.each(["javascript:alert(1)", "https://alice:SECRET@example.com/icon.png"])(
+            "rejects icon %s before sending anything, with a sanitized error",
+            async (icon) => {
+                const { handleNotifyTool } = buildHandlers();
+                const result = await handleNotifyTool({
+                    title: "T",
+                    message: "m",
+                    topic: undefined,
+                    priority: "default",
+                    icon,
+                });
+
+                expect(result.isError).toBe(true);
+                expect(String(result.structuredContent?.error)).toMatch(/^Invalid icon url: /);
+                expect(String(result.structuredContent?.error)).not.toContain("SECRET");
+                expect(String(result.structuredContent?.error)).not.toContain("alert");
+                expect(mockFetch).not.toHaveBeenCalled();
+            }
+        );
+    });
+
     describe("email forwarding (#25)", () => {
         const notify = { title: "T", message: "m", priority: "default" as const };
         const sentHeaders = () => mockFetch.mock.calls[0][1]?.headers as Record<string, string>;

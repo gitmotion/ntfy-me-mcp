@@ -42,6 +42,12 @@ export function validateNtfyUrl(url: string, fieldName = "ntfyUrl"): void {
 }
 
 /**
+ * ntfy's default message-size-limit, in bytes. A longer message normally arrives
+ * whole, as a text file; with an attachment ntfy cuts it off here instead (#27).
+ */
+export const NTFY_MESSAGE_SIZE_LIMIT = 4096;
+
+/**
  * Checks a per-call url and reduces it to the server it names (#25). An agent may
  * choose which server a request goes to, and nothing else about the request: ntfy
  * has endpoints under other paths that publish to any topic or email anyone.
@@ -74,29 +80,65 @@ export const REDIRECT_NOT_FOLLOWED_HINT =
 export const NTFY_MAX_ACTIONS = 3;
 
 /**
- * Validates a view action's link: http(s) only, no embedded credentials (#29).
- * The messages are fixed, so nothing the agent sent is echoed back.
+ * The rule for links the receiving device opens or loads: http(s) only, no
+ * embedded credentials. The messages are fixed, so nothing the agent sent is
+ * echoed back.
  *
- * @param url The link the action button opens
- * @throws Error with an "Invalid action url:" message if the link isn't allowed
+ * @returns The normalized URL. ntfy drops a notification whose attachment or
+ * icon doesn't start with a lowercase "http://" or "https://", which the URL
+ * parser is more lenient about.
  */
-export function validateActionUrl(url: string): void {
+function validateHttpLink(url: string, field: "action" | "attach" | "icon"): string {
     let parsed: URL;
     try {
         parsed = new URL(url);
     } catch {
         throw new Error(
-            "Invalid action url: not a valid URL. Only http:// and https:// links are supported."
+            `Invalid ${field} url: not a valid URL. Only http:// and https:// links are supported.`
         );
     }
 
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("Invalid action url: only http:// and https:// links are supported.");
+        throw new Error(`Invalid ${field} url: only http:// and https:// links are supported.`);
     }
 
     if (parsed.username || parsed.password) {
-        throw new Error("Invalid action url: links with embedded credentials are not supported.");
+        throw new Error(`Invalid ${field} url: links with embedded credentials are not supported.`);
     }
+
+    return parsed.href;
+}
+
+/**
+ * Validates a view action's link (#29).
+ *
+ * @param url The link the action button opens
+ * @throws Error with an "Invalid action url:" message if the link isn't allowed
+ */
+export function validateActionUrl(url: string): void {
+    validateHttpLink(url, "action");
+}
+
+/**
+ * Validates the attachment link, X-Attach (#27).
+ *
+ * @param url The link to the file or image
+ * @returns The normalized link to send
+ * @throws Error with an "Invalid attach url:" message if the link isn't allowed
+ */
+export function validateAttachUrl(url: string): string {
+    return validateHttpLink(url, "attach");
+}
+
+/**
+ * Validates the notification icon link, X-Icon (#27).
+ *
+ * @param url The link to the icon
+ * @returns The normalized link to send
+ * @throws Error with an "Invalid icon url:" message if the link isn't allowed
+ */
+export function validateIconUrl(url: string): string {
+    return validateHttpLink(url, "icon");
 }
 
 /** Schemes a notification's click link may use (#26), as ntfy's click action supports. */
@@ -300,6 +342,9 @@ export function sanitizeErrorMessage(
             error.message.startsWith("Invalid action url:") ||
             error.message.startsWith("Invalid actions:") ||
             error.message.startsWith("Invalid click url:") ||
+            error.message.startsWith("Invalid attach url:") ||
+            error.message.startsWith("Invalid attachment:") ||
+            error.message.startsWith("Invalid icon url:") ||
             error.message.startsWith("Invalid email configuration:") ||
             error.message.startsWith("Authentication failed when sending notification.") ||
             error.message.startsWith("Authentication failed when fetching messages.") ||

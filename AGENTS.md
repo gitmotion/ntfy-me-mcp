@@ -10,7 +10,7 @@ Guidance for AI coding agents (Codex, Claude Code, GitHub Copilot, Cursor, …) 
 
 | Tool | What it does | ntfy API used |
 |---|---|---|
-| `ntfy_me` | Publish a notification (title, message, priority, tags, markdown, view actions, click link, email) | `POST {url}/{topic}` with headers |
+| `ntfy_me` | Publish a notification (title, message, priority, tags, markdown, view actions, click link, attachment, icon, email) | `POST {url}/{topic}` with headers |
 | `ntfy_me_fetch` | Poll cached messages, with optional filters | `GET {url}/{topic}/json?poll=1&since=…` with `X-*` filter headers |
 
 Configuration comes from env vars (`NTFY_TOPIC` required; `NTFY_URL` defaults to `https://ntfy.sh`; `NTFY_TOKEN` is optional; `NTFY_TOPICS_ALLOWLIST` is optional; `NTFY_EMAIL` is optional; `NTFY_EMAIL_DEFAULT` defaults to off and needs `NTFY_EMAIL`; `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` default to off), loaded with `dotenv` from a local `.env` when present.
@@ -46,6 +46,7 @@ src/
     fetchTool.schema.ts      ntfy_me_fetch input
     ntfyTopic.schema.ts      topic charset/length rules (+ "empty string means unset" helper, + allowlist enum helper)
     ntfyPriority.schema.ts   priority enum (+ "empty string means default/unset" helpers)
+    optionalUrl.schema.ts    optional link inputs (blank means unset, or kept as "" for `attach`), given a validator
     ntfyClick.schema.ts      optional click link (blank means unset; validateClickUrl)
     ntfyFetchOptions.schema.ts, messageData.schema.ts, viewAction.schema.ts, toolHandlerConfig.schema.ts
   utils/
@@ -53,7 +54,8 @@ src/
     messages.ts            fetchMessages(): poll request, NDJSON parsing, schema-validated messages
     validation.ts          security-sensitive checks: URL scheme, topic rules, view-action links, same-origin check, error sanitization
     env.ts                 parseBooleanEnv() for opt-in env flags, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
-    actions.ts             auto-detect URLs in a message → up to 3 ntfy "view" actions
+    actions.ts             auto-detect URLs in a message → up to 3 ntfy "view" actions (not the attached image)
+    attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it tokens, so nothing inside code)
     markdown.ts            markdown detection (regex fast path, markdown-it fallback)
     headers.ts             encodeHeaderValue(): RFC 2047-encodes non-ASCII header values (ntfy decodes them)
     logger.ts              Logger singleton (every level writes to stderr) + describeError() for log lines
@@ -61,7 +63,7 @@ tests/                     Vitest suites, one per source concern (see Testing)
 build/                     compiled output; COMMITTED to git (see below)
 ```
 
-**Request flow for `ntfy_me`:** the MCP SDK validates the arguments against the schema from `createNotifyToolInputSchema()` (which leaves out `topic` / `url` unless their overrides are allowed, so a stray value is silently stripped; with `NTFY_TOPICS_ALLOWLIST`, `topic` is an enum of `NTFY_TOPIC` plus the allowlist) → `handleNotifyTool` resolves the url (always `NTFY_URL` unless `allowUrlOverride`, then the bare origin of the per-call url), the topic (an allowlisted topic if one was chosen, else `NTFY_TOPIC` unless `allowTopicOverride`) and the token (a non-blank `accessToken`, else `NTFY_TOKEN` only if the url has `NTFY_URL`'s origin) and the email recipient (`resolveEmail`: `NTFY_EMAIL` if `email`, or `NTFY_EMAIL_DEFAULT` when omitted, asks for it, and only on `NTFY_URL`'s origin) → `validateNtfyUrl` / `validateNtfyTopic` → it builds headers (`Title`, `Priority`, `Tags`, `X-Markdown`, `X-Actions`, `X-Click`, `X-Email`, `Authorization`) → `POST` → it returns `content` plus `structuredContent`. Arguments that fail the schema never reach the handler: the SDK itself returns `isError: true` with an `MCP error -32602: Input validation error` text and no `structuredContent`. Errors raised inside the handler return `isError: true`, with `structuredContent: { success: false, error }` and a message passed through `sanitizeErrorMessage`.
+**Request flow for `ntfy_me`:** the MCP SDK validates the arguments against the schema from `createNotifyToolInputSchema()` (which leaves out `topic` / `url` unless their overrides are allowed, so a stray value is silently stripped; with `NTFY_TOPICS_ALLOWLIST`, `topic` is an enum of `NTFY_TOPIC` plus the allowlist) → `handleNotifyTool` resolves the url (always `NTFY_URL` unless `allowUrlOverride`, then the bare origin of the per-call url), the topic (an allowlisted topic if one was chosen, else `NTFY_TOPIC` unless `allowTopicOverride`) and the token (a non-blank `accessToken`, else `NTFY_TOKEN` only if the url has `NTFY_URL`'s origin) and the email recipient (`resolveEmail`: `NTFY_EMAIL` if `email`, or `NTFY_EMAIL_DEFAULT` when omitted, asks for it, and only on `NTFY_URL`'s origin) → `validateNtfyUrl` / `validateNtfyTopic` → it builds headers (`Title`, `Priority`, `Tags`, `X-Markdown`, `X-Actions`, `X-Click`, `X-Attach`, `X-Filename`, `X-Icon`, `X-Email`, `Authorization`) → `POST` → it returns `content` plus `structuredContent`. Arguments that fail the schema never reach the handler: the SDK itself returns `isError: true` with an `MCP error -32602: Input validation error` text and no `structuredContent`. Errors raised inside the handler return `isError: true`, with `structuredContent: { success: false, error }` and a message passed through `sanitizeErrorMessage`.
 
 **Request flow for `ntfy_me_fetch`:** the same resolution and validation → `fetchMessages` (`since` defaults to `10m`) → it parses newline-delimited JSON, drops lines that fail `messageDataSchema`, and groups the messages by topic.
 
@@ -79,6 +81,7 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 - **A tool argument may choose the ntfy server (when overrides allow it), never the path, the query or where a redirect leads** (#25). ntfy reads every parameter, `email` included, from the query, and has endpoints under other paths that publish to any topic or email anyone. So a per-call `url` is reduced to its origin (`parseServerUrl`), and only `NTFY_URL`'s own server may redirect a request.
 - View actions: at most 3, and each link `http:` / `https:` with no embedded credentials (`validateActionUrl` / `validateViewActions`). This is enforced in the tool schema and again before `X-Actions` is built, with fixed error messages (#29).
 - The click link (`click` → `X-Click`): `http:`, `https:`, `mailto:`, `geo:` or `ntfy:` only, with no embedded credentials (`validateClickUrl`). This is enforced in the tool schema and again in the handler, with fixed error messages (#26).
+- The attachment and icon links (`attach` → `X-Attach`, `icon` → `X-Icon`): `http:` / `https:` with no embedded credentials (`validateAttachUrl` / `validateIconUrl`), for an image found in the message as well as an explicit one, and always sent as the normalized URL the validator returns (#27). Never send `X-Filename` without `X-Attach`: ntfy then turns the message itself into a file. Never send `X-Attach` with a message over `NTFY_MESSAGE_SIZE_LIMIT`: ntfy then cuts the message off and still reports success.
 - Topics must match `^[A-Za-z0-9_-]+$` and be at most 128 characters (`ntfyTopic.schema.ts`, `validateNtfyTopic`).
 - **Never reflect raw user or server text in error messages.** Errors go through `sanitizeErrorMessage`, which passes through only messages that start with an allow-listed prefix and replaces everything else with a generic fallback. When you add a new user-facing error, add its fixed prefix to the allow-list and keep any interpolated values safe (validated or constant).
 - Treat fetched ntfy messages as untrusted. They're parsed with `messageDataSchema.safeParse`, never trusted raw. Their content is returned to the model on purpose (that's the tool's job), so don't add anything that acts on it.
@@ -90,7 +93,7 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 - TypeScript `strict`. No `any`; use `unknown` and narrow it.
 - Prefer schema-derived types (`z.infer<typeof schema>`) over hand-written interfaces when a Zod schema already defines the shape.
 - Keep the split: schemas in `src/schemas/`, ntfy-specific security checks in `validation.ts`, tool behavior in `toolHandlers.ts`, network and parsing for fetch in `messages.ts`, startup and registration in `index.ts`. Don't fold them back into one file.
-- Optional tool inputs treat `""` as "not provided" (agents often send empty strings). Follow the existing helpers in `ntfyTopic.schema.ts` and `ntfyPriority.schema.ts` when you add optional enum or string inputs.
+- Optional tool inputs treat `""` as "not provided" (agents often send empty strings). The one exception is `attach`, where `""` turns image detection off (#27). Follow the existing helpers in `ntfyTopic.schema.ts` and `ntfyPriority.schema.ts` when you add optional enum or string inputs.
 - Handlers return both `content` (text for the model) and `structuredContent` (data), and set `isError: true` on failure.
 - **Header values go through `encodeHeaderValue`.** Node's `fetch` rejects header characters above U+00FF and sends Latin-1 as raw bytes. Every free-text ntfy parameter sent as a header must be wrapped so non-ASCII text arrives intact. Exceptions: `Authorization` (validated with `validateAccessToken`) and enum/boolean values such as `Priority`, `X-Priority` and `X-Markdown`. Query parameters go through `URLSearchParams`, never string concatenation. Log caught errors with `describeError()`, which redacts bearer values and URL credentials.
 
@@ -106,7 +109,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/headers.test.ts`: RFC 2047 header encoding; `tests/toolHandlers.headers.test.ts`: encoded headers and error diagnostics in the handlers; `tests/networkErrors.test.ts`: connection-error sanitization
   - `tests/validation.test.ts`: URL/topic rules and error sanitization
   - `tests/*Schema.test.ts`: schema behavior
-  - `tests/actions.test.ts`, `tests/markdown.test.ts`: the detection utilities
+  - `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)

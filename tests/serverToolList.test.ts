@@ -296,3 +296,17 @@ describe("server tool list: email (#25)", () => {
         expect(received).toEqual(["yes"]);
     });
 });
+
+describe("server tool list: attach, filename and icon (#27)", () => {
+    it("offers them on ntfy_me as plain optional strings and not on ntfy_me_fetch", async () => {
+        const tools = await listTools({});
+        const notify = tools.find((tool) => tool.name === "ntfy_me")?.inputSchema;
+        const fetchProperties = tools.find((tool) => tool.name === "ntfy_me_fetch")?.inputSchema.properties;
+
+        for (const name of ["attach", "filename", "icon"]) {
+            expect(notify?.properties[name]?.type).toBe("string");
+            expect(notify?.properties[name]?.anyOf).toBeUndefined();
+            expect(fetchProperties).not.toHaveProperty(name);
+        }
+    });
+});
