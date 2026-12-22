@@ -95,6 +95,29 @@ describe('processActions', () => {
         );
     });
 
+    it('opens the whole link, whatever is in it (#78)', () => {
+        const maps = 'https://www.google.com/maps/@48.8566,2.3522,15z';
+        const result = processActions(`Meet at ${maps}, then https://fr.wikipedia.org/wiki/Élysée.`);
+        expect(result.map(({ url }) => url)).toEqual([maps, 'https://fr.wikipedia.org/wiki/%C3%89lys%C3%A9e']);
+    });
+
+    it('names a site the way people write it (#78)', () => {
+        const [action] = processActions('https://www.münchen.de/rathaus');
+        expect(action).toMatchObject({ label: 'Open münchen.de', url: 'https://www.xn--mnchen-3ya.de/rathaus' });
+    });
+
+    it('gives a repeated link one button, and leaves room for the next ones (#78)', () => {
+        const text = 'https://a.io https://a.io [https://b.io](https://b.io) https://c.io https://d.io';
+        expect(processActions(text).map(({ url }) => url)).toEqual(['https://a.io', 'https://b.io', 'https://c.io']);
+    });
+
+    it.each(['http://localhost:3000/x', 'http://nas/x', 'http://[::1]/x', 'https://', 'http://a b'])(
+        'makes no button for %s',
+        (link) => {
+            expect(processActions(link)).toEqual([]);
+        }
+    );
+
     it('handles http (non-https) URLs', () => {
         const result = processActions('http://legacy-site.org/old');
         expect(result).toHaveLength(1);
@@ -122,9 +145,9 @@ describe('processActions', () => {
         expect(processActions(text).map((action) => action.url)).toEqual([url]);
     });
 
-    it('keeps a cut-off link to another address than the attached image', () => {
+    it('keeps a link that only looks like the attached image', () => {
         const result = processActions('https://example.org/x,b.png', 'https://example.com/x,b.png');
-        expect(result.map(({ url }) => url)).toEqual(['https://example.org/x']);
+        expect(result.map(({ url }) => url)).toEqual(['https://example.org/x,b.png']);
     });
 
     it('makes no button for a link with embedded credentials', () => {

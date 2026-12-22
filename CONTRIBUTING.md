@@ -46,7 +46,7 @@ A docs-only change should leave `build/` untouched. `git status` after `npm run 
 | `tests/messages.test.ts` | fetch request building and NDJSON parsing (network mocked) |
 | `tests/validation.test.ts` | URL/topic validation and error sanitization |
 | `tests/*Schema.test.ts` | Zod schema behavior |
-| `tests/actions.test.ts`, `tests/markdown.test.ts` | URL → view-action and markdown detection |
+| `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts` | Finding links, and the buttons, images and markdown detected in a message |
 | `tests/stdout.test.ts` | Spawns `build/index.js` (run `npm run build` first): stdout hygiene, the unresolved `${input:…}` token exit, `./.env` loading, and dotenv option pinning |
 | `tests/serverToolList.test.ts` | Spawns `build/index.js`: env → tool-schema wiring (topic/url overrides, `NTFY_TOPICS_ALLOWLIST`) |
 | `tests/skills.test.ts` | The Agent Skills in `skills/`: spec rules, and every example call parsed with the tools' real schemas |
