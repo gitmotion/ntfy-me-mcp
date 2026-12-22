@@ -150,6 +150,10 @@ async function initializeServer() {
     logger.error("NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL, the address to email. Exiting.");
     process.exit(1);
   }
+  if (emailRecipient === "yes" && !NTFY_TOKEN) {
+    logger.error("NTFY_EMAIL=yes needs NTFY_TOKEN: it means the address of the ntfy account the token belongs to. Exiting.");
+    process.exit(1);
+  }
   if (emailRecipient) {
     logger.info(
       NTFY_EMAIL_DEFAULT

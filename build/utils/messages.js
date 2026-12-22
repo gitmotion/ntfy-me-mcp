@@ -3,7 +3,7 @@ import { describeError, Logger } from './logger.js';
 import { messageDataSchema, } from '../schemas/messageData.schema.js';
 import { ntfyEventSchema } from '../schemas/publishReceipt.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
-import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, TOKEN_LOST_ON_REDIRECT_HINT, describeRedirect, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
+import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
 /** The parsed line, or undefined if it isn't JSON. */
 function parseLine(line) {
@@ -93,7 +93,7 @@ export async function fetchMessages(options) {
             // Handle authentication errors
             if (response.status === 401 || response.status === 403) {
                 throw new Error('Authentication failed when fetching messages. ' +
-                    (response.redirected ? TOKEN_LOST_ON_REDIRECT_HINT.trim() : 'This ntfy topic requires an access token.'));
+                    describeRefusal(response, endpoint.href, parsedOptions.token, 'This ntfy topic requires an access token.'));
             }
             // Handle other errors
             throw new Error(`Failed to fetch ntfy messages. Status code: ${response.status}` +

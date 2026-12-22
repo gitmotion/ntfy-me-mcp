@@ -257,6 +257,7 @@ describe("server tool list: email (#25)", () => {
     it.each([
         [{ NTFY_EMAIL: "Alice <alice@example.com>" }, "Invalid NTFY_EMAIL: set one plain email address"],
         [{ NTFY_EMAIL_DEFAULT: "true" }, "NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL"],
+        [{ NTFY_EMAIL: "yes" }, "NTFY_EMAIL=yes needs NTFY_TOKEN"],
     ])("fails at startup with %j", async (env, message) => {
         const { exitCode, stdout, stderr } = await startupFailure(env as Record<string, string>);
 
@@ -295,7 +296,7 @@ describe("server tool list: email (#25)", () => {
         await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
         try {
             const url = `http://127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
-            await exchange({ NTFY_URL: url, NTFY_EMAIL: " YES " }, [
+            await exchange({ NTFY_URL: url, NTFY_EMAIL: " YES ", NTFY_TOKEN: "tk_owner" }, [
                 { method: "tools/call", params: { name: "ntfy_me", arguments: { title: "T", message: "m", email: true } } },
             ]);
         } finally {

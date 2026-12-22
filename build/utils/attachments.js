@@ -5,13 +5,14 @@ const IMAGE_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
 const parser = new MarkdownIt({ linkify: true });
 parser.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
 // A name without a dot, *.localhost and this machine's own addresses: seen from a
-// phone, never the machine the agent meant. Matched without a trailing dot.
-const UNREACHABLE_HOST_PATTERN = /^[^.:]*$|\.localhost$|^127(?:\.\d+){3}$|^0\.0\.0\.0$|^\[::1?\]$/;
+// phone, never the machine the agent meant. Matched without trailing dots; the URL
+// parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+const UNREACHABLE_HOST_PATTERN = /^[^.:]*$|\.localhost$|^127(?:\.\d+){3}$|^0\.0\.0\.0$|^\[::1?\]$|^\[::ffff:(?:7f[\da-f]{2}:[\da-f]{1,4}|0:0)\]$/;
 /** The URL to attach, or undefined if it isn't allowed or a phone could never load it. */
 function toAttachableUrl(url) {
     try {
         const parsed = new URL(validateAttachUrl(String(url ?? "")));
-        return UNREACHABLE_HOST_PATTERN.test(parsed.hostname.replace(/\.$/, "")) ? undefined : parsed;
+        return UNREACHABLE_HOST_PATTERN.test(parsed.hostname.replace(/\.+$/, "")) ? undefined : parsed;
     }
     catch {
         return undefined;
@@ -51,4 +52,12 @@ export function detectImageUrl(text) {
  */
 export function isSameLink(link, attachedUrl) {
     return [link, parser.normalizeLink(link)].some((url) => URL.parse(url)?.href === attachedUrl);
+}
+/**
+ * Whether the text goes on with the rest of a link, however the two are escaped:
+ * markdown (`\_`, `&amp;`) in the message, percent-encoding in the normalized URL.
+ */
+export function continuesWith(text, restOfLink) {
+    const { unescapeAll, lib } = parser.utils;
+    return restOfLink !== "" && lib.mdurl.decode(unescapeAll(text), "").startsWith(lib.mdurl.decode(restOfLink, ""));
 }

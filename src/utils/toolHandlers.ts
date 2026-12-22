@@ -16,8 +16,8 @@ import {
     NTFY_MESSAGE_SIZE_LIMIT,
     NOT_NTFY_HINT,
     REDIRECT_NOT_FOLLOWED_HINT,
-    TOKEN_LOST_ON_REDIRECT_HINT,
     describeRedirect,
+    describeRefusal,
     isSameOrigin,
     parseServerUrl,
     sanitizeErrorMessage,
@@ -204,8 +204,8 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         let unavailable: string;
         if (!isSameOrigin(url, getDefaultUrl())) {
             unavailable = "email is only available on the NTFY_URL server";
-        } else if (recipient === "yes" && token && token !== getDefaultToken()) {
-            unavailable = "NTFY_EMAIL=yes doesn't work with a per-call accessToken";
+        } else if (recipient === "yes" && (!token || token !== getDefaultToken())) {
+            unavailable = "NTFY_EMAIL=yes only works with NTFY_TOKEN, not with a per-call accessToken";
         } else {
             return recipient;
         }
@@ -379,10 +379,13 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                         "Authentication failed when sending notification. " +
                         (withheldDefaultToken
                             ? WITHHELD_TOKEN_HINT
-                            : response.redirected
-                                ? TOKEN_LOST_ON_REDIRECT_HINT.trim()
-                                : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
-                                "or set the NTFY_TOKEN environment variable.")
+                            : describeRefusal(
+                                response,
+                                cleanEndpoint,
+                                token,
+                                "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
+                                "or set the NTFY_TOKEN environment variable."
+                            ))
                     );
                 }
 

@@ -64,8 +64,21 @@ const REDIRECT_FOLLOWED_HINT = " The server redirected the request: set NTFY_URL
 export function describeRedirect({ redirected, status }) {
     return redirected && status !== 400 && status !== 413 && status !== 429 && status < 500 ? REDIRECT_FOLLOWED_HINT : "";
 }
-/** Replaces the token advice when a redirect was followed: fetch drops the token there. */
-export const TOKEN_LOST_ON_REDIRECT_HINT = ` An access token isn't passed on to another address.${REDIRECT_FOLLOWED_HINT}`;
+/**
+ * The advice for a 401 or 403. fetch drops the token when a redirect leaves the
+ * server, so then asking for a token would mislead (#69). A chain that leaves and
+ * comes back drops it too, but the response only shows where it ended.
+ *
+ * @param requestedUrl Where the request was sent, before any redirect
+ * @param token The token it was sent with, if any
+ * @param tokenAdvice What to say when the topic really needs a (different) token
+ */
+export function describeRefusal(response, requestedUrl, token, tokenAdvice) {
+    if (!response.redirected || isSameOrigin(response.url, requestedUrl)) {
+        return tokenAdvice;
+    }
+    return (token ? "An access token isn't passed on to another address." : tokenAdvice) + REDIRECT_FOLLOWED_HINT;
+}
 /** Added to an error when the answer didn't come from ntfy (#69). */
 export const NOT_NTFY_HINT = " Check that the server address (NTFY_URL, or url if you passed one) is an ntfy server.";
 /** ntfy shows at most this many action buttons per notification (#29). */
@@ -318,8 +331,10 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
 // the notification. It accepts "mailto:a@b.c", a@b.c in brackets or in quotes
 // (which `docker --env-file` keeps) and "a@b.c.", but mail servers refuse those,
 // and then nobody is told.
-const EMAIL_PART = String.raw `[^\s\p{C}.,;:<>()\[\]\\@"“”${"`"}]+`;
-const EMAIL_ADDRESS_PATTERN = new RegExp(`^(?!')${EMAIL_PART}(?:\\.${EMAIL_PART})*@(?!.*')${EMAIL_PART}(?:\\.${EMAIL_PART})*$`, "u");
+const EMAIL_LOCAL_PART = String.raw `[^\s\p{C}.,;:<>()\[\]\\@"“”${"`"}]+`;
+// Letters, digits and hyphens, plus the dots inside Catalan and Japanese names, and "_".
+const EMAIL_DOMAIN_PART = String.raw `[\p{L}\p{M}\p{N}_·・-]+`;
+const EMAIL_ADDRESS_PATTERN = new RegExp(`^(?!')${EMAIL_LOCAL_PART}(?:\\.${EMAIL_LOCAL_PART})*@${EMAIL_DOMAIN_PART}(?:\\.${EMAIL_DOMAIN_PART})*$`, "u");
 /** Values ntfy reads as "the account's own verified address". */
 const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
 /**

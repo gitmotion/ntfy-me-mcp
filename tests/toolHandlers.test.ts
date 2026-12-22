@@ -276,6 +276,16 @@ describe("createToolHandlers", () => {
             expect(redirected).not.toContain("NTFY_TOKEN");
         });
 
+        it("says the token was dropped only when a redirect left the server (#70)", async () => {
+            const errorFor = async (url: string) => {
+                mockFetch.mockResolvedValueOnce({ ...createResponse({ ok: false, status: 401, redirected: true }), url });
+                return String((await buildHandlers().handleNotifyTool(notify)).structuredContent.error);
+            };
+
+            expect(await errorFor("https://final.example.com/t")).toContain("isn't passed on to another address");
+            expect(await errorFor("https://ntfy.sh/other")).toMatch(/set the NTFY_TOKEN environment variable\.$/);
+        });
+
         it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
             mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
 
@@ -836,6 +846,20 @@ describe("createToolHandlers", () => {
             });
         });
 
+        it("sends without the email when NTFY_EMAIL=yes is on by default but there is no token (#70)", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers({
+                getDefaultEmail: () => "yes",
+                getDefaultToken: () => "",
+                emailByDefault: true,
+            });
+            const result = await handleNotifyTool({ title: "T", message: "m", priority: "default" });
+
+            expect(result.isError).toBeUndefined();
+            expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Email");
+        });
+
         // ntfy emails "yes" to the account that sends the request.
         describe("with NTFY_EMAIL=yes, when the call brings its own accessToken", () => {
             const config = { getDefaultEmail: () => "yes" };
@@ -846,7 +870,7 @@ describe("createToolHandlers", () => {
 
                 expect(result.structuredContent).toEqual({
                     success: false,
-                    error: "Invalid email configuration: NTFY_EMAIL=yes doesn't work with a per-call accessToken. Nothing was sent; send again without email.",
+                    error: "Invalid email configuration: NTFY_EMAIL=yes only works with NTFY_TOKEN, not with a per-call accessToken. Nothing was sent; send again without email.",
                 });
                 expect(mockFetch).not.toHaveBeenCalled();
             });
