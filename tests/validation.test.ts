@@ -199,7 +199,7 @@ describe("validateAttachUrl (#27)", () => {
         );
     });
 
-    it.each(["https://alice:SECRET@example.com/cat.jpg", "http://user:pass@example.com/pic.png"])(
+    it.each(["https://alice:SECRET@example.com/cat.jpg", "http://user:pass@example.com/pic.png", "https://user@example.com/a.png"])(
         "rejects embedded credentials in %s",
         (url) => {
             expect(() => validateAttachUrl(url)).toThrow(

@@ -12,6 +12,7 @@ import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
 import {
+    NTFY_MESSAGE_SIZE_LIMIT,
     isSameOrigin,
     sanitizeErrorMessage,
     validateNtfyTopic,
@@ -157,15 +158,28 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
     /**
      * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
-     * first image in the message.
+     * first image in the message. A message too long to be sent with an attachment
+     * is sent without the detected image, and refused with an explicit one, so ntfy
+     * never drops the end of it.
      */
     function resolveAttachment(message: string, attach?: string): string | undefined {
-        if (attach === undefined) {
-            return detectImageUrl(message);
+        const url = attach?.trim();
+        if (url === "") {
+            return undefined;
         }
 
-        const url = attach.trim();
-        return url ? validateAttachUrl(url) : undefined;
+        const isTooLong = Buffer.byteLength(message) > NTFY_MESSAGE_SIZE_LIMIT;
+        if (url === undefined) {
+            return isTooLong ? undefined : detectImageUrl(message);
+        }
+
+        const attachUrl = validateAttachUrl(url);
+        if (isTooLong) {
+            throw new Error(
+                `Invalid attachment: with an attachment, ntfy cuts the message off after ${NTFY_MESSAGE_SIZE_LIMIT} bytes. Nothing was sent; shorten the message, or put the link in it and set attach to "".`
+            );
+        }
+        return attachUrl;
     }
 
     /**

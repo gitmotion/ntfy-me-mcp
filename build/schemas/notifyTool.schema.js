@@ -29,7 +29,7 @@ export const notifyToolInputSchema = z.object({
         .optional()
         .describe("Optional array of view actions to add to the notification (max 3; each url must be http:// or https://)"),
     click: createOptionalClickUrlSchema("Optional link opened when the notification is tapped (http://, https://, mailto:, geo: or ntfy://)"),
-    attach: createOptionalUrlOrBlankSchema(validateAttachUrl, "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, the first image link in the message is attached. Set to \"\" to attach nothing"),
+    attach: createOptionalUrlOrBlankSchema(validateAttachUrl, "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, the first image in the message is attached. Set to \"\" to attach nothing. With an attachment, the message can be at most 4096 bytes"),
     filename: z
         .string()
         .optional()

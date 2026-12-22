@@ -4,6 +4,7 @@ import { afterEach, describe, expect, inject, it } from "vitest";
 import { callTool, connect, type McpSession, pollTopic, uniqueTopic } from "./helpers.js";
 
 const ntfyUrl = inject("ntfyUrl");
+const attachmentsNtfyUrl = inject("attachmentsNtfyUrl");
 
 describe("ntfy_me against a real ntfy server", () => {
     let session: McpSession | undefined;
@@ -64,6 +65,20 @@ describe("ntfy_me against a real ntfy server", () => {
         const plain = messages.find(({ title }) => title === "No image");
         expect(plain?.message).toBe("the build failed");
         expect(plain?.attachment).toBeUndefined();
+    });
+
+    it("never lets ntfy cut a long message short because it contains an image (#27)", async () => {
+        const topic = uniqueTopic("e2e_long");
+        session = await connect({ NTFY_URL: attachmentsNtfyUrl, NTFY_TOPIC: topic });
+        const message = `https://example.com/chart.png ${"report line ".repeat(500)}THE END`;
+
+        const result = await callTool(session, "ntfy_me", { title: "Long", message });
+
+        expect(result.isError).toBeFalsy();
+        // ntfy stores a message this long as a text file.
+        const [{ attachment }] = await pollTopic(attachmentsNtfyUrl, topic);
+        const file = await fetch(new URL(new URL(attachment?.url ?? "").pathname, attachmentsNtfyUrl));
+        expect(await file.text()).toBe(message);
     });
 
     it("explains a notification the server refused because of the email, and email: false gets it through (#25)", async () => {

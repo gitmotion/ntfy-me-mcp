@@ -28,6 +28,11 @@ export function validateNtfyUrl(url, fieldName = "ntfyUrl") {
         throw new Error(`Invalid ${fieldName}: a query (?) or fragment (#) is not supported.`);
     }
 }
+/**
+ * ntfy's default message-size-limit, in bytes. A longer message normally arrives
+ * whole, as a text file; with an attachment ntfy cuts it off here instead (#27).
+ */
+export const NTFY_MESSAGE_SIZE_LIMIT = 4096;
 /** ntfy shows at most this many action buttons per notification (#29). */
 export const NTFY_MAX_ACTIONS = 3;
 /**
@@ -248,6 +253,7 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
             error.message.startsWith("Invalid actions:") ||
             error.message.startsWith("Invalid click url:") ||
             error.message.startsWith("Invalid attach url:") ||
+            error.message.startsWith("Invalid attachment:") ||
             error.message.startsWith("Invalid icon url:") ||
             error.message.startsWith("Invalid email configuration:") ||
             error.message.startsWith("Authentication failed when sending notification.") ||

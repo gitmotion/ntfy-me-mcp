@@ -92,6 +92,15 @@ describe("detectImageUrl (#27)", () => {
         );
     });
 
+    it("still attaches an image from the local network, which a phone at home can load", () => {
+        expect(detectImageUrl("http://192.168.1.20/cam.jpg")).toBe("http://192.168.1.20/cam.jpg");
+    });
+
+    // ntfy answers 400 unless the link starts with a lowercase http(s)://.
+    it.each(["HTTPS://Example.com/a.png", "![a](HTTPS://Example.com/a.png)"])("normalizes %s", (text) => {
+        expect(detectImageUrl(text)).toBe("https://example.com/a.png");
+    });
+
     it("supports reference-style markdown images", () => {
         expect(detectImageUrl("![chart][1]\n\n[1]: https://example.com/chart.png")).toBe(
             "https://example.com/chart.png"
@@ -111,6 +120,11 @@ describe("detectImageUrl (#27)", () => {
         "https://alice:SECRET@example.com/cat.png",
         "![cat](http://localhost:3000/cat.png)",
         "http://localhost:3000/cat.png",
+        "http://127.0.0.1/cat.png",
+        "http://app.localhost/cat.png",
+        "https://alice@example.com/cat.png",
+        "https://example.com/logo.svg",
+        "![CI](https://example.com/actions/badge.svg)",
         "example.com/cat.png",
         "![cat](/cat.png)",
     ])("never picks %s, and moves on to the next image", (url) => {
@@ -122,7 +136,7 @@ describe("detectImageUrl (#27)", () => {
         const start = performance.now();
         detectImageUrl("![".repeat(20_000));
 
-        // About 0.1 s; a backtracking pattern takes seconds and blocks the server.
+        // A few hundred ms at most; a backtracking pattern takes many seconds and blocks the server.
         expect(performance.now() - start).toBeLessThan(2_000);
     });
 

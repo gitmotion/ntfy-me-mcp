@@ -1,4 +1,5 @@
 import { type ViewAction } from "../schemas/viewAction.schema.js";
+import { validateActionUrl } from "./validation.js";
 
 // URL regex pattern to find URLs in text
 const URL_PATTERN = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)/gi;
@@ -25,9 +26,27 @@ function cleanUrl(url: string): string {
   return url.slice(0, end);
 }
 
-/** Compares URLs as a browser would (host case, percent-encoding). */
-function isSameUrl(url: string, otherUrl: string): boolean {
-  return URL.parse(url)?.href === URL.parse(otherUrl)?.href;
+/**
+ * Whether the URL starting at `index` is the attached image. The pattern stops
+ * early at characters such as "," or "é", so this also reads on to the next space
+ * or quote. `attachedUrl` is normalized (as in a browser), so the text is too.
+ */
+function isAttachedImage(text: string, index: number, url: string, attachedUrl: string): boolean {
+  const [whole = ''] = text.slice(index).match(/^[^\s<>"`]+/) ?? [];
+
+  return [url, whole.replace(/[)\].,:;!?'*]+$/, '')].some(
+    (candidate) => URL.parse(candidate)?.href === attachedUrl
+  );
+}
+
+/** An automatic button follows the same rules as one the agent asks for (#29). */
+function isAllowedLink(url: string): boolean {
+  try {
+    validateActionUrl(url);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -48,8 +67,10 @@ export function processActions(text: string, attachedUrl?: string): ViewAction[]
 
   // Process URLs for actions (first 3)
   const actionUrls = urlMatches
-    .map(match => cleanUrl(match[0]))
-    .filter(url => !attachedUrl || !isSameUrl(url, attachedUrl))
+    .map(match => ({ url: cleanUrl(match[0]), index: match.index }))
+    .filter(({ url, index }) => !attachedUrl || !isAttachedImage(text, index, url, attachedUrl))
+    .map(({ url }) => url)
+    .filter(isAllowedLink)
     .slice(0, 3);
 
   for (const url of actionUrls) {

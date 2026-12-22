@@ -515,6 +515,57 @@ describe("createToolHandlers", () => {
             }
         );
 
+        // ntfy delivers a longer message whole, but cuts it off when there is an attachment.
+        describe("when the message is over ntfy's 4096-byte limit", () => {
+            const image = " https://example.com/a.png";
+            const fits = "é".repeat((4096 - image.length) / 2) + image;
+
+            it("sends the whole message without the detected image", async () => {
+                mockFetch.mockResolvedValue(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                await handleNotifyTool({ title: "T", message: fits, priority: "default" });
+                await handleNotifyTool({ title: "T", message: `x${fits}`, priority: "default" });
+
+                const [atLimit, overLimit] = mockFetch.mock.calls.map(([, init]) => init);
+                expect(Buffer.byteLength(fits)).toBe(4096);
+                expect(atLimit?.headers).toHaveProperty("X-Attach");
+                expect(overLimit?.headers).not.toHaveProperty("X-Attach");
+                expect(overLimit?.body).toBe(`x${fits}`);
+            });
+
+            it("refuses an explicit attach instead of losing the end, and attach: \"\" sends it", async () => {
+                mockFetch.mockResolvedValue(createResponse());
+
+                const { handleNotifyTool } = buildHandlers();
+                const call = { title: "T", message: `x${fits}`, priority: "default" as const };
+                const refused = await handleNotifyTool({ ...call, attach: "https://example.com/b.png" });
+                expect(mockFetch).not.toHaveBeenCalled();
+                const sent = await handleNotifyTool({ ...call, attach: "" });
+
+                expect(refused.isError).toBe(true);
+                expect(refused.structuredContent.error).toMatch(/^Invalid attachment: .*4096 bytes\. Nothing was sent/);
+                expect(sent.isError).toBeUndefined();
+            });
+        });
+
+        it("encodes a non-ASCII filename like other header values (#18)", async () => {
+            mockFetch.mockResolvedValueOnce(createResponse());
+
+            const { handleNotifyTool } = buildHandlers();
+            await handleNotifyTool({
+                title: "T",
+                message: "m",
+                priority: "default",
+                attach: "https://example.com/a.png",
+                filename: "图.png",
+            });
+
+            expect(mockFetch.mock.calls[0][1]?.headers).toMatchObject({
+                "X-Filename": `=?UTF-8?B?${Buffer.from("图.png").toString("base64")}?=`,
+            });
+        });
+
         it("sends attach and icon links in the form ntfy accepts", async () => {
             mockFetch.mockResolvedValueOnce(createResponse());
 

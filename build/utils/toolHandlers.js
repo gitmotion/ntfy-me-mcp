@@ -6,7 +6,7 @@ import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
-import { isSameOrigin, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
+import { NTFY_MESSAGE_SIZE_LIMIT, isSameOrigin, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
 const logger = Logger.getInstance();
 // Normalizes a URL for the "is this the configured server?" warning check
 // (case of scheme/host, default ports, trailing slashes). Never used for routing.
@@ -108,14 +108,24 @@ export function createToolHandlers(config = {}) {
     }
     /**
      * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
-     * first image in the message.
+     * first image in the message. A message too long to be sent with an attachment
+     * is sent without the detected image, and refused with an explicit one, so ntfy
+     * never drops the end of it.
      */
     function resolveAttachment(message, attach) {
-        if (attach === undefined) {
-            return detectImageUrl(message);
+        const url = attach?.trim();
+        if (url === "") {
+            return undefined;
         }
-        const url = attach.trim();
-        return url ? validateAttachUrl(url) : undefined;
+        const isTooLong = Buffer.byteLength(message) > NTFY_MESSAGE_SIZE_LIMIT;
+        if (url === undefined) {
+            return isTooLong ? undefined : detectImageUrl(message);
+        }
+        const attachUrl = validateAttachUrl(url);
+        if (isTooLong) {
+            throw new Error(`Invalid attachment: with an attachment, ntfy cuts the message off after ${NTFY_MESSAGE_SIZE_LIMIT} bytes. Nothing was sent; shorten the message, or put the link in it and set attach to "".`);
+        }
+        return attachUrl;
     }
     /**
      * Why a notification that asked for an email may have failed. ntfy refuses all

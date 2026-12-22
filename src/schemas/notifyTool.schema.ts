@@ -44,7 +44,7 @@ export const notifyToolInputSchema = z.object({
     ),
     attach: createOptionalUrlOrBlankSchema(
         validateAttachUrl,
-        "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, the first image link in the message is attached. Set to \"\" to attach nothing"
+        "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, the first image in the message is attached. Set to \"\" to attach nothing. With an attachment, the message can be at most 4096 bytes"
     ),
     filename: z
         .string()
