@@ -1,4 +1,5 @@
 import { type ViewAction } from "../schemas/viewAction.schema.js";
+import { isSameLink } from "./attachments.js";
 import { validateActionUrl } from "./validation.js";
 
 // URL regex pattern to find URLs in text
@@ -27,16 +28,25 @@ function cleanUrl(url: string): string {
 }
 
 /**
- * Whether the URL starting at `index` is the attached image. The pattern stops
- * early at characters such as "," or "é", so this also reads on to the next space
- * or quote. `attachedUrl` is normalized (as in a browser), so the text is too.
+ * Reads a URL from where the pattern found it to where it really ends: a space, a
+ * quote, or a ")" that closes something opened before it. The pattern itself stops
+ * early at characters such as "," or "é". A loop, because a regex that trims the
+ * end is quadratic on a long run of punctuation.
  */
-function isAttachedImage(text: string, index: number, url: string, attachedUrl: string): boolean {
-  const [whole = ''] = text.slice(index).match(/^[^\s<>"`]+/) ?? [];
+function readWholeUrl(text: string, start: number): string {
+  let end = start;
+  for (let depth = 0; end < text.length && !/[\s<>"`]/.test(text[end]); end++) {
+    if (text[end] === '(') {
+      depth++;
+    } else if (text[end] === ')' && depth-- === 0) {
+      break;
+    }
+  }
+  while (end > start && ")].,:;!?'*".includes(text[end - 1])) {
+    end--;
+  }
 
-  return [url, whole.replace(/[)\].,:;!?'*]+$/, '')].some(
-    (candidate) => URL.parse(candidate)?.href === attachedUrl
-  );
+  return text.slice(start, end);
 }
 
 /** An automatic button follows the same rules as one the agent asks for (#29). */
@@ -68,7 +78,7 @@ export function processActions(text: string, attachedUrl?: string): ViewAction[]
   // Process URLs for actions (first 3)
   const actionUrls = urlMatches
     .map(match => ({ url: cleanUrl(match[0]), index: match.index }))
-    .filter(({ url, index }) => !attachedUrl || !isAttachedImage(text, index, url, attachedUrl))
+    .filter(({ url, index }) => !attachedUrl || ![url, readWholeUrl(text, index)].some((link) => isSameLink(link, attachedUrl)))
     .map(({ url }) => url)
     .filter(isAllowedLink)
     .slice(0, 3);

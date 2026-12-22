@@ -126,6 +126,11 @@ describe('processActions', () => {
         expect(processActions(text).map(({ url }) => url)).toEqual(['https://example.com/b']);
     });
 
+    it('does not count links that get no button toward the three', () => {
+        const refused = 'https://a:b@example.com/1 https://a:b@example.com/2 https://a:b@example.com/3';
+        expect(processActions(`${refused} https://example.com/4`).map(({ url }) => url)).toEqual(['https://example.com/4']);
+    });
+
     describe('the attached image (#27)', () => {
         it('gets no button, and the next links take its place', () => {
             const text = 'https://example.com/cat.png https://example.com/1 https://example.com/2 https://example.com/3';
@@ -144,8 +149,33 @@ describe('processActions', () => {
             ['https://example.com/w_400,h_300/cat.png, done', 'https://example.com/w_400,h_300/cat.png'],
             ['![cat](https://example.com/w_400,h_300/cat.png)', 'https://example.com/w_400,h_300/cat.png'],
             ['https://example.com/日本.png', 'https://example.com/%E6%97%A5%E6%9C%AC.png'],
+            ['![a](https://example.com/a.png)text', 'https://example.com/a.png'],
+            ['https://example.com/a.png。次', 'https://example.com/a.png'],
+            ['"https://example.com/a,b.png"', 'https://example.com/a,b.png'],
+            ['<https://example.com/a,b.png>', 'https://example.com/a,b.png'],
+            ['`https://example.com/a,b.png`', 'https://example.com/a,b.png'],
+            ["*'https://example.com/a,b.png'*", 'https://example.com/a,b.png'],
+            ['[https://example.com/a,b.png]', 'https://example.com/a,b.png'],
+            ['![a](https://example.com/a[1].png)', 'https://example.com/a%5B1%5D.png'],
         ])('is recognized in %s', (text, attachedUrl) => {
             expect(processActions(text, attachedUrl)).toEqual([]);
+        });
+
+        it.each([
+            ['https://example.com/a,b.png', 'https://example.com/a,b.png'],
+            ['https://example.com/é.png', 'https://example.com/%C3%A9.png'],
+        ])('keeps only the link around a clickable image %s', (image, attachedUrl) => {
+            const result = processActions(`[![a](${image})](https://example.com/run)`, attachedUrl);
+            expect(result.map(({ url }) => url)).toEqual(['https://example.com/run']);
+        });
+
+        it('stays fast on a hostile message', () => {
+            const text = `${'http://a.co,'.repeat(100)}${','.repeat(2_800)}x`;
+            const start = performance.now();
+            processActions(text, 'https://example.com/a.png');
+
+            // Milliseconds; trimming the end with a regex takes over a second.
+            expect(performance.now() - start).toBeLessThan(500);
         });
 
         it('leaves a link that only starts the same way', () => {
