@@ -99,6 +99,7 @@ describe("detectImageUrl (#27)", () => {
         "https://notlocalhost.example/a.png",
         "https://my.notlocalhost/a.png",
         "http://[2001:db8::1]/a.png",
+        "http://[::ffff:c0a8:114]/a.png", // 192.168.1.20
         "https://example.com/a.png?next=/logo.svg",
     ])("attaches %s", (url) => {
         expect(detectImageUrl(`![a](${url})`)).toBe(url);
@@ -135,6 +136,8 @@ describe("detectImageUrl (#27)", () => {
         "![cat](http://nas/cat.png)",
         "![cat](http://0.0.0.0/cat.png)",
         "![cat](http://[::1]/cat.png)",
+        "![cat](http://[::ffff:127.0.0.1]/cat.png)",
+        "![cat](http://localhost../cat.png)",
         "![CI](https://example.com/actions/badge.SVG?branch=main)",
         "https://alice@example.com/cat.png",
         "https://example.com/logo.svg",

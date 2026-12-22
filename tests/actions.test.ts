@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { processActions } from '../src/utils/actions.js';
+import { detectImageUrl } from '../src/utils/attachments.js';
 
 describe('processActions', () => {
     it('returns empty array for text with no URLs', () => {
@@ -178,10 +179,34 @@ describe('processActions', () => {
             expect(performance.now() - start).toBeLessThan(500);
         });
 
-        it('leaves a link that only starts the same way', () => {
-            const text = 'https://example.com/cat, and https://example.com/cat.png';
+        // The pattern stops inside these links; what it found would be a broken button (#70).
+        it.each([
+            '![c](https://example.com/chart?c={"type":"bar"})',
+            '![a](https://example.com/my\\_cat.png)',
+            '![a](https://example.com/i?a=1&amp;b=2)',
+            '![a](<https://example.com/my cat.png>)',
+            '![a](https://example.com/img?q=hi!)',
+            '“https://example.com/a,b.png”',
+            '「https://example.com/a,b.png」',
+            'https://example.com/a,b.png…',
+        ])('gets no button in %s', (text) => {
+            const attachedUrl = detectImageUrl(text);
+
+            expect(attachedUrl).toBeDefined();
+            expect(processActions(text, attachedUrl)).toEqual([]);
+        });
+
+        it.each([
+            ['https://example.com/cat, and https://example.com/cat.png', 'https://example.com/cat'],
+            ['See https://example.com/cat… https://example.com/cat.png', 'https://example.com/cat'],
+            ['“https://example.com/cat” https://example.com/cat.png', 'https://example.com/cat'],
+            ['[page](https://example.com/cat) https://example.com/cat.png', 'https://example.com/cat'],
+            ['[page](<https://example.com/cat>) https://example.com/cat.png', 'https://example.com/cat'],
+            ['**https://example.com/cat** https://example.com/cat.png', 'https://example.com/cat'],
+            ['https://example.com https://example.com/cat.png', 'https://example.com'],
+        ])('leaves a link that only starts the same way: %s', (text, url) => {
             const result = processActions(text, 'https://example.com/cat.png');
-            expect(result.map(({ url }) => url)).toEqual(['https://example.com/cat']);
+            expect(result.map((action) => action.url)).toEqual([url]);
         });
     });
 });

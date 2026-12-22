@@ -43,6 +43,36 @@ function readWholeUrl(text, start) {
     }
     return text.slice(start, end);
 }
+/**
+ * Whether the pattern stopped in the middle of a link, at a character it doesn't
+ * know. In a markdown link only the closing mark ends it; elsewhere, so do spaces,
+ * closing marks and sentence punctuation.
+ */
+function wasCutShort(text, start, end) {
+    const before = text.slice(Math.max(0, start - 3), start);
+    const after = text.slice(end, end + 8);
+    if (before.endsWith('](<')) {
+        return !after.startsWith('>');
+    }
+    if (before.endsWith('](')) {
+        return !/^(?:[)\s]|$)/.test(after);
+    }
+    return !/^(?:[\s)\]>"'`”’»」]|$)/.test(after) && !/^[,;!*_…]+(?:\s|$)/.test(after);
+}
+/**
+ * Whether a match is the attached image, so it needs no button (#27): the same link,
+ * or its first part where the pattern stopped early. A button to that part would be
+ * broken. "&amp" is what is left of an "&amp;" in markdown.
+ */
+function isAttachedImage(text, match, attachedUrl) {
+    const start = match.index;
+    const url = cleanUrl(match[0]);
+    if ([url, readWholeUrl(text, start)].some((link) => isSameLink(link, attachedUrl))) {
+        return true;
+    }
+    const firstPart = URL.parse(url.replace(/&amp$/, ''))?.href;
+    return firstPart !== undefined && attachedUrl.startsWith(firstPart) && wasCutShort(text, start, start + match[0].length);
+}
 /** An automatic button follows the same rules as one the agent asks for (#29). */
 function isAllowedLink(url) {
     try {
@@ -69,9 +99,8 @@ export function processActions(text, attachedUrl) {
     }
     // Process URLs for actions (first 3)
     const actionUrls = urlMatches
-        .map(match => ({ url: cleanUrl(match[0]), index: match.index }))
-        .filter(({ url, index }) => !attachedUrl || ![url, readWholeUrl(text, index)].some((link) => isSameLink(link, attachedUrl)))
-        .map(({ url }) => url)
+        .filter(match => !attachedUrl || !isAttachedImage(text, match, attachedUrl))
+        .map(match => cleanUrl(match[0]))
         .filter(isAllowedLink)
         .slice(0, 3);
     for (const url of actionUrls) {

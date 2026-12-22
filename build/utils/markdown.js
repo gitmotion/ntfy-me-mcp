@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { NTFY_MESSAGE_SIZE_LIMIT } from './validation.js';
 /**
  * Checks if a string contains markdown formatting by attempting to parse it
  * and examining the resulting tokens.
@@ -62,10 +63,13 @@ export function hasCommonMarkdownPatterns(text) {
  * Combined approach to detect markdown in text
  * First tries using the faster regex pattern matching, then falls back to the more thorough parser-based approach
  *
- * @param text The text to check for markdown
+ * @param message The text to check for markdown
  * @returns true if markdown is detected by either method, false otherwise
  */
-export function detectMarkdown(text) {
+export function detectMarkdown(message) {
+    // ntfy delivers a longer message as a text file, which no app renders. Some of the
+    // patterns are quadratic, so reading all of it could block the server (#70).
+    const text = message.slice(0, NTFY_MESSAGE_SIZE_LIMIT);
     // First try the faster regex-based approach
     const hasCommonPatterns = hasCommonMarkdownPatterns(text);
     // If that finds markdown, return immediately

@@ -225,6 +225,20 @@ describe("createToolHandlers", () => {
 
     // #29: request building enforces the same action rules as the schema, so a
     // direct caller (not via the MCP SDK) can't send what the schema rejects.
+    it("sends without the email when NTFY_EMAIL=yes is on by default but there is no token (#70)", async () => {
+        mockFetch.mockResolvedValueOnce(createResponse());
+
+        const { handleNotifyTool } = buildHandlers({
+            getDefaultEmail: () => "yes",
+            getDefaultToken: () => "",
+            emailByDefault: true,
+        });
+        const result = await handleNotifyTool({ title: "T", message: "m", priority: "default" });
+
+        expect(result.isError).toBeUndefined();
+        expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Email");
+    });
+
     describe("ntfy's confirmation (#69)", () => {
         const notify = { title: "T", message: "m", priority: "default" as const };
 
@@ -846,7 +860,7 @@ describe("createToolHandlers", () => {
 
                 expect(result.structuredContent).toEqual({
                     success: false,
-                    error: "Invalid email configuration: NTFY_EMAIL=yes doesn't work with a per-call accessToken. Nothing was sent; send again without email.",
+                    error: "Invalid email configuration: NTFY_EMAIL=yes only works with NTFY_TOKEN, not with a per-call accessToken. Nothing was sent; send again without email.",
                 });
                 expect(mockFetch).not.toHaveBeenCalled();
             });

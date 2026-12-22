@@ -7,7 +7,7 @@ import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
-import { NTFY_MESSAGE_SIZE_LIMIT, NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, TOKEN_LOST_ON_REDIRECT_HINT, describeRedirect, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
+import { NTFY_MESSAGE_SIZE_LIMIT, NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
 const logger = Logger.getInstance();
 // Normalizes a URL for the "is this the configured server?" warning check
 // (case of scheme/host, default ports, trailing slashes).
@@ -147,8 +147,8 @@ export function createToolHandlers(config = {}) {
         if (!isSameOrigin(url, getDefaultUrl())) {
             unavailable = "email is only available on the NTFY_URL server";
         }
-        else if (recipient === "yes" && token && token !== getDefaultToken()) {
-            unavailable = "NTFY_EMAIL=yes doesn't work with a per-call accessToken";
+        else if (recipient === "yes" && (!token || token !== getDefaultToken())) {
+            unavailable = "NTFY_EMAIL=yes only works with NTFY_TOKEN, not with a per-call accessToken";
         }
         else {
             return recipient;
@@ -275,10 +275,8 @@ export function createToolHandlers(config = {}) {
                     throw new Error("Authentication failed when sending notification. " +
                         (withheldDefaultToken
                             ? WITHHELD_TOKEN_HINT
-                            : response.redirected
-                                ? TOKEN_LOST_ON_REDIRECT_HINT.trim()
-                                : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
-                                    "or set the NTFY_TOKEN environment variable."));
+                            : describeRefusal(response, cleanEndpoint, token, "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
+                                "or set the NTFY_TOKEN environment variable.")));
                 }
                 throw new Error(`Failed to send ntfy notification. Status code: ${response.status}` +
                     (emailRecipient ? describeEmailFailure(response.status) : "") +

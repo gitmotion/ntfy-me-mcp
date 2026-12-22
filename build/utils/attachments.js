@@ -5,13 +5,14 @@ const IMAGE_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
 const parser = new MarkdownIt({ linkify: true });
 parser.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
 // A name without a dot, *.localhost and this machine's own addresses: seen from a
-// phone, never the machine the agent meant. Matched without a trailing dot.
-const UNREACHABLE_HOST_PATTERN = /^[^.:]*$|\.localhost$|^127(?:\.\d+){3}$|^0\.0\.0\.0$|^\[::1?\]$/;
+// phone, never the machine the agent meant. Matched without trailing dots; the URL
+// parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+const UNREACHABLE_HOST_PATTERN = /^[^.:]*$|\.localhost$|^127(?:\.\d+){3}$|^0\.0\.0\.0$|^\[::1?\]$|^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/;
 /** The URL to attach, or undefined if it isn't allowed or a phone could never load it. */
 function toAttachableUrl(url) {
     try {
         const parsed = new URL(validateAttachUrl(String(url ?? "")));
-        return UNREACHABLE_HOST_PATTERN.test(parsed.hostname.replace(/\.$/, "")) ? undefined : parsed;
+        return UNREACHABLE_HOST_PATTERN.test(parsed.hostname.replace(/\.+$/, "")) ? undefined : parsed;
     }
     catch {
         return undefined;

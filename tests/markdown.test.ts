@@ -96,3 +96,17 @@ describe('containsMarkdown', () => {
         expect(containsMarkdown('Some text with `inline code` in it')).toBe(true);
     });
 });
+
+describe("detectMarkdown on a long message (#70)", () => {
+    it.each(["![", "[", "*a ", "|a "])("doesn't block the server on repeated %j", (part) => {
+        const start = performance.now();
+        detectMarkdown(part.repeat(80_000));
+
+        // Milliseconds; reading all of it takes many seconds.
+        expect(performance.now() - start).toBeLessThan(1_000);
+    });
+
+    it("still finds markdown up to the length ntfy shows as a message", () => {
+        expect(detectMarkdown(`${"a".repeat(4_084)} **bold**`)).toBe(true);
+    });
+});

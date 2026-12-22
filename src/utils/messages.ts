@@ -12,8 +12,8 @@ import {
 import {
   NOT_NTFY_HINT,
   REDIRECT_NOT_FOLLOWED_HINT,
-  TOKEN_LOST_ON_REDIRECT_HINT,
   describeRedirect,
+  describeRefusal,
   validateAccessToken,
   validateNtfyTopic,
   validateNtfyUrl,
@@ -121,7 +121,7 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
       if (response.status === 401 || response.status === 403) {
         throw new Error(
           'Authentication failed when fetching messages. ' +
-          (response.redirected ? TOKEN_LOST_ON_REDIRECT_HINT.trim() : 'This ntfy topic requires an access token.')
+          describeRefusal(response, endpoint.href, parsedOptions.token, 'This ntfy topic requires an access token.')
         );
       }
 

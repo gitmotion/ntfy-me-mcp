@@ -7,6 +7,7 @@ import {
     isUnresolvedInputReference,
     validateNtfyTopic,
     validateNtfyUrl,
+    describeRefusal,
     parseEmailRecipient,
     validateStartupConfig,
     sanitizeErrorMessage,
@@ -387,9 +388,10 @@ describe("validateNtfyTopic", () => {
         );
     });
 
-    it("rejects topics longer than 128 characters", () => {
-        expect(() => validateNtfyTopic("a".repeat(129))).toThrow(
-            /Invalid ntfyTopic: topic must be 128 characters or fewer/
+    it("rejects topics longer than ntfy's 64 characters", () => {
+        expect(validateNtfyTopic("a".repeat(64))).toHaveLength(64);
+        expect(() => validateNtfyTopic("a".repeat(65))).toThrow(
+            /Invalid ntfyTopic: topic must be 64 characters or fewer/
         );
     });
 });
@@ -536,6 +538,21 @@ describe("isSameOrigin", () => {
     });
 });
 
+describe("describeRefusal (#70)", () => {
+    const direct = { redirected: false, status: 401, url: "https://ntfy.example.com/t" };
+    const sameServer = { ...direct, redirected: true, url: "https://ntfy.example.com/other" };
+    const elsewhere = { ...direct, redirected: true, url: "https://final.example.com/t" };
+    const advice = (response: typeof direct, token?: string) =>
+        describeRefusal(response, "https://ntfy.example.com/t", token, "Set a token.");
+
+    it("asks for a token unless a redirect dropped the one that was sent", () => {
+        expect(advice(direct, "tk_a")).toBe("Set a token.");
+        expect(advice(sameServer, "tk_a")).toBe("Set a token.");
+        expect(advice(elsewhere, "tk_a")).toMatch(/^An access token isn't passed on to another address\. The server redirected/);
+        expect(advice(elsewhere)).toMatch(/^Set a token\. The server redirected the request: set NTFY_URL/);
+    });
+});
+
 describe("parseEmailRecipient (#25)", () => {
     it.each([
         ["user@example.com", "user@example.com"],
@@ -547,6 +564,8 @@ describe("parseEmailRecipient (#25)", () => {
         ["root@localhost", "root@localhost"],
         ["first.last@mail.example.co.uk", "first.last@mail.example.co.uk"],
         ["bob@münchen.de", "bob@münchen.de"],
+        ["bob@例え.jp", "bob@例え.jp"],
+        ["bob@xn--mnchen-3ya.de", "bob@xn--mnchen-3ya.de"],
         ["1", "yes"],
     ])("accepts %j", (value, expected) => {
         expect(parseEmailRecipient(value)).toBe(expected);
@@ -573,6 +592,11 @@ describe("parseEmailRecipient (#25)", () => {
         "[alice@example.com]",
         "alice@@example.com",
         "alice@example.com.",
+        "alice@example.com/",
+        "alice@example.com#mine",
+        "*alice@example.com*",
+        "‘alice@example.com’",
+        "«alice@example.com»",
         "alice@example..com",
         "alice@.example.com",
         ".alice@example.com",
