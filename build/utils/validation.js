@@ -21,30 +21,121 @@ export function validateNtfyUrl(url, fieldName = "ntfyUrl") {
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
         throw new Error(`Invalid ${fieldName}: unsupported scheme. Only http:// and https:// URLs are supported.`);
     }
+    // The topic is appended to this URL, and ntfy also reads its parameters from
+    // the query: "?email=…" would email anyone, and would hide the topic (#25).
+    // Checked on the raw text, because URL drops an empty "?" or "#".
+    if (/[?#]/.test(url)) {
+        throw new Error(`Invalid ${fieldName}: a query (?) or fragment (#) is not supported.`);
+    }
 }
+/**
+ * ntfy's default message-size-limit, in bytes. A longer message normally arrives
+ * whole, as a text file; with an attachment ntfy cuts it off here instead (#27).
+ */
+export const NTFY_MESSAGE_SIZE_LIMIT = 4096;
+/**
+ * Checks a per-call url and reduces it to the server it names (#25). An agent may
+ * choose which server a request goes to, and nothing else about the request: ntfy
+ * has endpoints under other paths that publish to any topic or email anyone.
+ *
+ * @param url The per-call url argument
+ * @returns The server's origin, e.g. "https://ntfy.example.com"
+ * @throws Error with an "Invalid url:" message if it's more than a server's address
+ */
+export function parseServerUrl(url) {
+    validateNtfyUrl(url, "url");
+    const { origin, pathname } = new URL(url);
+    if (pathname !== "/") {
+        throw new Error("Invalid url: a path is not supported. Give only the server's address, such as https://ntfy.example.com, or leave url out to use NTFY_URL.");
+    }
+    return origin;
+}
+/**
+ * Added to the error when a redirect isn't followed. A server the agent chose could
+ * redirect to any address, NTFY_URL's own endpoints included (#25).
+ */
+export const REDIRECT_NOT_FOLLOWED_HINT = ". The server redirects, which isn't followed for a per-call url. Use the server's final address.";
+const REDIRECT_FOLLOWED_HINT = " The server redirected the request: set NTFY_URL to its final address, for example https:// instead of http://. If it redirects to a login page, ntfy must be reachable without that login.";
+/**
+ * What to add to an error when fetch followed a redirect to get there (#69). Nothing
+ * for a status the redirect can't have caused: a bad argument, or a size, rate or
+ * server problem.
+ */
+export function describeRedirect({ redirected, status }) {
+    return redirected && status !== 400 && status !== 413 && status !== 429 && status < 500 ? REDIRECT_FOLLOWED_HINT : "";
+}
+/**
+ * The advice for a 401 or 403. fetch drops the token when a redirect leaves the
+ * server, so then asking for a token would mislead (#69). A chain that leaves and
+ * comes back drops it too, but the response only shows where it ended.
+ *
+ * @param requestedUrl Where the request was sent, before any redirect
+ * @param token The token it was sent with, if any
+ * @param tokenAdvice What to say when the topic really needs a (different) token
+ */
+export function describeRefusal(response, requestedUrl, token, tokenAdvice) {
+    if (!response.redirected || isSameOrigin(response.url, requestedUrl)) {
+        return tokenAdvice;
+    }
+    return (token ? "An access token isn't passed on to another address." : tokenAdvice) + REDIRECT_FOLLOWED_HINT;
+}
+/** Added to an error when the answer didn't come from ntfy (#69). */
+export const NOT_NTFY_HINT = " Check that the server address (NTFY_URL, or url if you passed one) is an ntfy server.";
 /** ntfy shows at most this many action buttons per notification (#29). */
 export const NTFY_MAX_ACTIONS = 3;
 /**
- * Validates a view action's link: http(s) only, no embedded credentials (#29).
- * The messages are fixed, so nothing the agent sent is echoed back.
+ * The rule for links the receiving device opens or loads: http(s) only, no
+ * embedded credentials. The messages are fixed, so nothing the agent sent is
+ * echoed back.
  *
- * @param url The link the action button opens
- * @throws Error with an "Invalid action url:" message if the link isn't allowed
+ * @returns The normalized URL. ntfy drops a notification whose attachment or
+ * icon doesn't start with a lowercase "http://" or "https://", which the URL
+ * parser is more lenient about.
  */
-export function validateActionUrl(url) {
+function validateHttpLink(url, field) {
     let parsed;
     try {
         parsed = new URL(url);
     }
     catch {
-        throw new Error("Invalid action url: not a valid URL. Only http:// and https:// links are supported.");
+        throw new Error(`Invalid ${field} url: not a valid URL. Only http:// and https:// links are supported.`);
     }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("Invalid action url: only http:// and https:// links are supported.");
+        throw new Error(`Invalid ${field} url: only http:// and https:// links are supported.`);
     }
     if (parsed.username || parsed.password) {
-        throw new Error("Invalid action url: links with embedded credentials are not supported.");
+        throw new Error(`Invalid ${field} url: links with embedded credentials are not supported.`);
     }
+    return parsed.href;
+}
+/**
+ * Validates a view action's link (#29).
+ *
+ * @param url The link the action button opens
+ * @throws Error with an "Invalid action url:" message if the link isn't allowed
+ */
+export function validateActionUrl(url) {
+    validateHttpLink(url, "action");
+}
+/**
+ * Validates the attachment link, X-Attach (#27).
+ *
+ * @param url The link to the file or image
+ * @returns The normalized link to send
+ * @throws Error with an "Invalid attach url:" message if the link isn't allowed
+ */
+export function validateAttachUrl(url) {
+    return validateHttpLink(url, "attach");
+}
+/**
+ * Validates the notification icon link, X-Icon (#27).
+ *
+ * @param url The link to the icon
+ * @returns The normalized link to send
+ * @throws Error with an "Invalid icon url:" message if the link isn't allowed
+ */
+export function validateIconUrl(url) {
+    return validateHttpLink(url, "icon");
 }
 /** Schemes a notification's click link may use (#26), as ntfy's click action supports. */
 const CLICK_URL_SCHEMES = new Set(["http:", "https:", "mailto:", "geo:", "ntfy:"]);
@@ -181,6 +272,13 @@ function getNetworkErrorCode(error) {
         : undefined;
     return typeof code === "string" && ERROR_CODE_PATTERN.test(code) ? code : undefined;
 }
+/** Native `fetch` gives up after 20 redirects, without an error code. */
+function isRedirectLoop(error) {
+    return (error instanceof TypeError &&
+        error.message === "fetch failed" &&
+        error.cause instanceof Error &&
+        error.cause.message === "redirect count exceeded");
+}
 /**
  * Sanitizes an error message to prevent prompt injection via reflected input.
  * Truncates the message and removes any potential instruction overrides.
@@ -196,6 +294,9 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
             ? `${fallbackMessage}: could not connect to the ntfy server (${networkErrorCode})`
             : `${fallbackMessage}: the request to the ntfy server failed (${networkErrorCode})`;
     }
+    if (isRedirectLoop(error)) {
+        return `${fallbackMessage}: the server keeps redirecting.${REDIRECT_FOLLOWED_HINT}`;
+    }
     if (error instanceof Error) {
         // Only allow explicit safe error messages through directly.
         if (error.message.startsWith("Invalid url:") ||
@@ -209,15 +310,54 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
             error.message.startsWith("Invalid action url:") ||
             error.message.startsWith("Invalid actions:") ||
             error.message.startsWith("Invalid click url:") ||
+            error.message.startsWith("Invalid attach url:") ||
+            error.message.startsWith("Invalid attachment:") ||
+            error.message.startsWith("Invalid icon url:") ||
+            error.message.startsWith("Invalid email configuration:") ||
             error.message.startsWith("Authentication failed when sending notification.") ||
             error.message.startsWith("Authentication failed when fetching messages.") ||
             error.message.startsWith("Failed to send ntfy notification. Status code:") ||
-            error.message.startsWith("Failed to fetch ntfy messages. Status code:")) {
+            error.message.startsWith("Failed to send ntfy notification: not confirmed.") ||
+            error.message.startsWith("Failed to fetch ntfy messages. Status code:") ||
+            error.message.startsWith("Failed to fetch ntfy messages: not an answer from ntfy.") ||
+            error.message.startsWith("Failed to fetch ntfy messages: the connection broke")) {
             return error.message;
         }
         return fallbackMessage;
     }
     return fallbackMessage;
+}
+// One bare address. ntfy answers 400 to "Name <address>" and to a list, and drops
+// the notification. It accepts "mailto:a@b.c", a@b.c in brackets or in quotes
+// (which `docker --env-file` keeps) and "a@b.c.", but mail servers refuse those,
+// and then nobody is told.
+const EMAIL_LOCAL_PART = String.raw `[^\s\p{C}.,;:<>()\[\]\\@"“”${"`"}]+`;
+// Letters, digits and hyphens, plus the dots inside Catalan and Japanese names, and "_".
+const EMAIL_DOMAIN_PART = String.raw `[\p{L}\p{M}\p{N}_·・-]+`;
+const EMAIL_ADDRESS_PATTERN = new RegExp(`^(?!')${EMAIL_LOCAL_PART}(?:\\.${EMAIL_LOCAL_PART})*@${EMAIL_DOMAIN_PART}(?:\\.${EMAIL_DOMAIN_PART})*$`, "u");
+/** Values ntfy reads as "the account's own verified address". */
+const ACCOUNT_EMAIL_VALUES = new Set(["yes", "true", "1"]);
+/**
+ * Validates NTFY_EMAIL (#25): one bare email address, or yes/true/1 for the ntfy
+ * account's verified address. The message is fixed, so the address is never
+ * echoed into logs.
+ *
+ * @param value The raw NTFY_EMAIL value
+ * @returns The recipient to send as X-Email, or undefined when unset or blank
+ * @throws Error starting with "Invalid NTFY_EMAIL:" when ntfy would reject it
+ */
+export function parseEmailRecipient(value) {
+    const recipient = value?.trim();
+    if (!recipient) {
+        return undefined;
+    }
+    if (ACCOUNT_EMAIL_VALUES.has(recipient.toLowerCase())) {
+        return "yes";
+    }
+    if (hasUnresolvedPlaceholder(recipient) || !EMAIL_ADDRESS_PATTERN.test(recipient)) {
+        throw new Error('Invalid NTFY_EMAIL: set one plain email address (user@example.com), or "yes" for your ntfy account\'s verified address.');
+    }
+    return recipient;
 }
 const ACCESS_TOKEN_PATTERN = /^[\x21-\x7e]+$/;
 /**
@@ -249,7 +389,7 @@ export function validateAccessToken(token) {
  */
 export function validateStartupConfig(topic, url = "https://ntfy.sh") {
     if (!topic) {
-        throw new Error("NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable.");
+        throw new Error("NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there.");
     }
     const validatedTopic = validateNtfyTopic(topic, "NTFY_TOPIC");
     validateNtfyUrl(url, "NTFY_URL");

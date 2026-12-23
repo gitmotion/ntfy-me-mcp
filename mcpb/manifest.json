@@ -1,0 +1,72 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json",
+  "manifest_version": "0.3",
+  "name": "ntfy-me-mcp",
+  "display_name": "ntfy-me",
+  "description": "Notifications from Claude on your phone, through ntfy",
+  "long_description": "Claude can send a notification to your phone or desktop when a task is done or needs you, and read the messages in your topic. It works with [ntfy.sh](https://ntfy.sh) and with your own ntfy server.\n\nInstall the [ntfy app](https://ntfy.sh/app) and subscribe to the topic you set here.",
+  "author": {
+    "name": "gitmotion",
+    "url": "https://github.com/gitmotion"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gitmotion/ntfy-me-mcp.git"
+  },
+  "homepage": "https://github.com/gitmotion/ntfy-me-mcp#readme",
+  "documentation": "https://github.com/gitmotion/ntfy-me-mcp#readme",
+  "support": "https://github.com/gitmotion/ntfy-me-mcp/issues",
+  "license": "GPL-3.0",
+  "keywords": ["ntfy", "notifications", "push"],
+  "server": {
+    "type": "node",
+    "entry_point": "build/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/build/index.js"],
+      "env": {
+        "NTFY_TOPIC": "${user_config.topic}",
+        "NTFY_URL": "${user_config.url}",
+        "NTFY_TOKEN": "${user_config.token}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "ntfy_me",
+      "description": "Send a notification"
+    },
+    {
+      "name": "ntfy_me_fetch",
+      "description": "Read the messages in your topic"
+    }
+  ],
+  "compatibility": {
+    "runtimes": {
+      "node": ">=24.0.0"
+    }
+  },
+  "user_config": {
+    "topic": {
+      "type": "string",
+      "title": "Topic",
+      "description": "The ntfy topic to send to and read from: letters, numbers, _ and -, up to 64 characters. On ntfy.sh, anyone who knows it can read it, so choose one that is hard to guess.",
+      "required": true
+    },
+    "url": {
+      "type": "string",
+      "title": "ntfy server",
+      "description": "The address of your own ntfy server, or https://ntfy.sh for the public one.",
+      "default": "https://ntfy.sh",
+      "required": false
+    },
+    "token": {
+      "type": "string",
+      "title": "Access token",
+      "description": "Only for a protected topic. Leave it empty for a public one.",
+      "sensitive": true,
+      "default": "",
+      "required": false
+    }
+  }
+}

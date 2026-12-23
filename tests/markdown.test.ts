@@ -96,3 +96,31 @@ describe('containsMarkdown', () => {
         expect(containsMarkdown('Some text with `inline code` in it')).toBe(true);
     });
 });
+
+describe("detectMarkdown on a long or hostile message (#70)", () => {
+    it.each(["![", "[", "[](", "[a](", "![a](", "*a ", "|a ", "`a "])("doesn't block the server on repeated %j", (part) => {
+        const start = performance.now();
+        detectMarkdown(part.repeat(80_000));
+
+        // Milliseconds; reading all of it, or with a cubic pattern, takes seconds.
+        expect(performance.now() - start).toBeLessThan(500);
+    });
+
+    it("reads exactly as far as ntfy shows a message as text", () => {
+        expect(detectMarkdown(`${"a".repeat(4_089)} \`code\``)).toBe(true);
+        expect(detectMarkdown(`${"a".repeat(4_090)} \`code\``)).toBe(false);
+    });
+
+    it.each([
+        ["[a](b)", true],
+        ["see ![x](y) ok", true],
+        ["[](b)", false],
+        ["[a]()", false],
+        ["[a]\n(b)", false],
+        ["(b)[a]", false],
+        ["[] [a](b)", true],
+        ["[a](b", false],
+    ])("finds a link in %j: %s", (text, expected) => {
+        expect(hasCommonMarkdownPatterns(text)).toBe(expected);
+    });
+});

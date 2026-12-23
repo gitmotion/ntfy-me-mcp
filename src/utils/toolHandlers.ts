@@ -1,5 +1,6 @@
 import { type FetchToolInput } from "../schemas/fetchTool.schema.js";
 import { type NotifyToolInput } from "../schemas/notifyTool.schema.js";
+import { NTFY_MESSAGE_ID_PATTERN, publishReceiptSchema } from "../schemas/ntfyAnswer.schema.js";
 import {
     toolHandlerConfigSchema,
     type ToolHandlerConfig,
@@ -10,11 +11,20 @@ import { validateAccessToken } from "./validation.js";
 import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
+import { detectImageUrl } from "./attachments.js";
 import {
+    NTFY_MESSAGE_SIZE_LIMIT,
+    NOT_NTFY_HINT,
+    REDIRECT_NOT_FOLLOWED_HINT,
+    describeRedirect,
+    describeRefusal,
     isSameOrigin,
+    parseServerUrl,
     sanitizeErrorMessage,
     validateNtfyTopic,
+    validateAttachUrl,
     validateClickUrl,
+    validateIconUrl,
     validateNtfyUrl,
     validateViewActions,
 } from "./validation.js";
@@ -22,7 +32,7 @@ import {
 const logger = Logger.getInstance();
 
 // Normalizes a URL for the "is this the configured server?" warning check
-// (case of scheme/host, default ports, trailing slashes). Never used for routing.
+// (case of scheme/host, default ports, trailing slashes).
 function normalizeUrlForComparison(value: string): string {
     try {
         return new URL(value.trim()).href.replace(/\/+$/, "");
@@ -31,27 +41,83 @@ function normalizeUrlForComparison(value: string): string {
     }
 }
 
+function isRedirect(status: number): boolean {
+    return status >= 300 && status < 400;
+}
+
+const PROBABLY_DELIVERED =
+    "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
+
+/**
+ * Reads ntfy's confirmation that it stored the message, and throws if there is none
+ * (#69). A 200 alone proves nothing: a login page answers it too, and so does the ntfy
+ * web app after a 301, 302 or 303, because fetch then repeats the POST as a GET.
+ *
+ * @returns The stored message's id, or undefined if it doesn't look like one
+ */
+async function readReceipt(response: Response): Promise<string | undefined> {
+    const notConfirmed = "Failed to send ntfy notification: not confirmed.";
+    let body: string;
+    try {
+        body = await response.text();
+    } catch (error) {
+        logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
+        throw new Error(
+            response.redirected
+                ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
+                : `${notConfirmed} ${PROBABLY_DELIVERED}`
+        );
+    }
+
+    let answer: unknown;
+    try {
+        answer = JSON.parse(body);
+    } catch {
+        // The start of a receipt, cut off on the way: ntfy did store the message.
+        if (body.startsWith('{"id":"')) {
+            throw new Error(`${notConfirmed} ${PROBABLY_DELIVERED}`);
+        }
+        // Otherwise not JSON, so not ntfy; reported below.
+    }
+    const receipt = publishReceiptSchema.safeParse(answer);
+    if (!receipt.success) {
+        throw new Error(
+            `${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
+            (describeRedirect(response) || NOT_NTFY_HINT)
+        );
+    }
+
+    return NTFY_MESSAGE_ID_PATTERN.test(receipt.data.id) ? receipt.data.id : undefined;
+}
+
 export function createToolHandlers(config: ToolHandlerConfig = {}) {
     const parsedConfig = toolHandlerConfigSchema.parse(config);
     const getDefaultTopic = parsedConfig.getDefaultTopic ?? (() => undefined);
     const getDefaultUrl = parsedConfig.getDefaultUrl ?? (() => "https://ntfy.sh");
     const getDefaultToken = parsedConfig.getDefaultToken ?? (() => undefined);
+    const getDefaultEmail = parsedConfig.getDefaultEmail ?? (() => undefined);
+    const emailByDefault = parsedConfig.emailByDefault ?? false;
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
 
+    /** NTFY_URL, or the bare origin of another server if the agent may choose one. */
     function resolveUrl(url?: string): string {
-        if (url && allowUrlOverride) {
-            return url;
-        }
-
         const defaultUrl = getDefaultUrl();
-        if (url?.trim() && normalizeUrlForComparison(url) !== normalizeUrlForComparison(defaultUrl)) {
-            logger.warn(
-                "Ignoring the per-call url: url overrides are disabled. Set NTFY_ALLOW_URL_OVERRIDE=true to allow them."
-            );
+        if (!url?.trim() || normalizeUrlForComparison(url) === normalizeUrlForComparison(defaultUrl)) {
+            return defaultUrl;
         }
 
+        if (allowUrlOverride) {
+            const server = parseServerUrl(url.trim());
+
+            // The same server means NTFY_URL as configured, its path included.
+            return isSameOrigin(server, defaultUrl) ? defaultUrl : server;
+        }
+
+        logger.warn(
+            "Ignoring the per-call url: url overrides are disabled. Set NTFY_ALLOW_URL_OVERRIDE=true to allow them."
+        );
         return defaultUrl;
     }
 
@@ -81,7 +147,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         }
 
         throw new Error(
-            "NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable."
+            "NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there."
         );
     }
 
@@ -117,6 +183,91 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         return { token: undefined, withheldDefaultToken: true };
     }
 
+    /**
+     * The X-Email recipient for this call, or undefined for no email (#25). It is
+     * always NTFY_EMAIL, and like NTFY_TOKEN it only goes to NTFY_URL's server: a
+     * per-call url must not reveal the operator's address to another server. A
+     * call that asks for email and can't have it fails rather than silently
+     * dropping it; one that only inherits NTFY_EMAIL_DEFAULT is sent without it.
+     *
+     * "yes" means the address of whichever account sends the request. So it only
+     * works with NTFY_TOKEN: with a per-call accessToken, the agent would pick the
+     * account, and with it the recipient.
+     */
+    function resolveEmail(url: string, token?: string, email?: boolean): string | undefined {
+        if (!(email ?? emailByDefault)) {
+            return undefined;
+        }
+
+        const recipient = getDefaultEmail();
+        if (!recipient) {
+            throw new Error(
+                "Invalid email configuration: email was requested, but NTFY_EMAIL is not configured. Nothing was sent; send again without email."
+            );
+        }
+
+        let unavailable: string;
+        if (!isSameOrigin(url, getDefaultUrl())) {
+            unavailable = "email is only available on the NTFY_URL server";
+        } else if (recipient === "yes" && (!token || token !== getDefaultToken())) {
+            unavailable = "NTFY_EMAIL=yes only works with NTFY_TOKEN, not with a per-call accessToken";
+        } else {
+            return recipient;
+        }
+
+        if (email) {
+            throw new Error(
+                `Invalid email configuration: ${unavailable}. Nothing was sent; send again without email.`
+            );
+        }
+
+        logger.warn(`Not emailing this notification: ${unavailable}.`);
+        return undefined;
+    }
+
+    /**
+     * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
+     * first image in the message. A message too long to be sent with an attachment
+     * is sent without the detected image, and refused with an explicit one, so ntfy
+     * never drops the end of it.
+     */
+    function resolveAttachment(message: string, attach?: string): string | undefined {
+        const url = attach?.trim();
+        if (url === "") {
+            return undefined;
+        }
+
+        const isTooLong = Buffer.byteLength(message) > NTFY_MESSAGE_SIZE_LIMIT;
+        if (url === undefined) {
+            return isTooLong ? undefined : detectImageUrl(message);
+        }
+
+        const attachUrl = validateAttachUrl(url);
+        if (isTooLong) {
+            throw new Error(
+                `Invalid attachment: with an attachment, ntfy cuts the message off after ${NTFY_MESSAGE_SIZE_LIMIT} bytes. Nothing was sent; shorten the message, or put the link in it and set attach to "".`
+            );
+        }
+        return attachUrl;
+    }
+
+    /**
+     * Why a notification that asked for an email may have failed. ntfy refuses all
+     * of it when it can't send the email, so say how to get the rest through.
+     */
+    function describeEmailFailure(status: number): string {
+        if (isRedirect(status)) {
+            return ". The NTFY_URL server redirects, and NTFY_EMAIL is not passed on to another address. Set NTFY_URL to the final address.";
+        }
+        if (status === 400) {
+            return ". This notification also asked for an email, which the ntfy server may not have enabled or may not allow for NTFY_EMAIL. Send again with email: false to skip the email.";
+        }
+        if (status === 429) {
+            return ". A limit of the ntfy server was reached. If it is the email limit, sending again with email: false will work.";
+        }
+        return "";
+    }
+
     const WITHHELD_TOKEN_HINT =
         "NTFY_TOKEN is only sent to the NTFY_URL server; pass the 'accessToken' parameter to authenticate with this server.";
 
@@ -131,6 +282,10 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         markdown,
         actions,
         click,
+        attach,
+        filename,
+        icon,
+        email,
     }: NotifyToolInput) {
         try {
             const url = resolveUrl(customUrl);
@@ -153,10 +308,29 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 headers.Priority = priority;
             }
 
+            const attachUrl = resolveAttachment(message, attach);
+            if (attachUrl) {
+                headers["X-Attach"] = encodeHeaderValue(attachUrl);
+            }
+
+            // Never without an attachment: ntfy then takes the message itself as
+            // the file, and the user sees only "You received a file" (#27).
+            const attachmentName = filename?.trim();
+            if (attachmentName && attachUrl) {
+                headers["X-Filename"] = encodeHeaderValue(attachmentName);
+            } else if (attachmentName) {
+                logger.warn("Ignoring filename: this notification has no attachment.");
+            }
+
+            const iconUrl = icon?.trim();
+            if (iconUrl) {
+                headers["X-Icon"] = encodeHeaderValue(validateIconUrl(iconUrl));
+            }
+
             if (actions) {
                 validateViewActions(actions);
             }
-            const viewActions = actions || processActions(message);
+            const viewActions = actions || processActions(message, attachUrl);
             const shouldUseMarkdown =
                 markdown !== undefined ? markdown : detectMarkdown(message);
 
@@ -179,18 +353,29 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 headers["X-Click"] = encodeHeaderValue(clickUrl);
             }
 
+            const onDefaultServer = isSameOrigin(url, getDefaultUrl());
+            const emailRecipient = resolveEmail(url, token, email);
+            if (emailRecipient) {
+                headers["X-Email"] = encodeHeaderValue(emailRecipient);
+            }
+
             const cleanEndpoint = endpoint.trim();
 
             logger.info(
                 `Sending notification to ${cleanEndpoint}` +
                 `${shouldUseMarkdown ? " with Markdown formatting" : ""}` +
-                `${viewActions.length > 0 ? ` and ${viewActions.length} view action(s)` : ""}`
+                `${viewActions.length > 0 ? ` and ${viewActions.length} view action(s)` : ""}` +
+                `${emailRecipient ? " and forwarding to email" : ""}`
             );
 
             const response = await fetch(cleanEndpoint, {
                 method: "POST",
                 body: message,
                 headers,
+                // Only the operator's server may send the request on elsewhere, and
+                // never with X-Email: fetch would repeat it, as it only drops
+                // Authorization.
+                redirect: onDefaultServer && !emailRecipient ? "follow" : "manual",
             });
 
             if (!response.ok) {
@@ -199,26 +384,37 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                         "Authentication failed when sending notification. " +
                         (withheldDefaultToken
                             ? WITHHELD_TOKEN_HINT
-                            : "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
-                            "or set the NTFY_TOKEN environment variable.")
+                            : describeRefusal(
+                                response,
+                                cleanEndpoint,
+                                token,
+                                "This ntfy topic requires an access token. Please provide a token using the 'accessToken' parameter " +
+                                "or set the NTFY_TOKEN environment variable."
+                            ))
                     );
                 }
 
                 throw new Error(
-                    `Failed to send ntfy notification. Status code: ${response.status}`
+                    `Failed to send ntfy notification. Status code: ${response.status}` +
+                    (emailRecipient ? describeEmailFailure(response.status) : "") +
+                    (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "") +
+                    (describeRedirect(response) && `.${describeRedirect(response)}`)
                 );
             }
+
+            const id = await readReceipt(response);
 
             return {
                 content: [
                     {
                         type: "text" as const,
-                        text: `Notification sent successfully to ${cleanEndpoint}!`,
+                        text: `Notification sent successfully to ${cleanEndpoint}!${id ? ` Message id: ${id}` : ""}`,
                     },
                 ],
                 structuredContent: {
                     success: true,
                     endpoint: cleanEndpoint,
+                    ...(id ? { id } : {}),
                 },
             };
         } catch (error: unknown) {
@@ -264,6 +460,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
             const messageRecords = await fetchMessages({
                 url,
+                followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
                 token,
                 since: sinceSetting,

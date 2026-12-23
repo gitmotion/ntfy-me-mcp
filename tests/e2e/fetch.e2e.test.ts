@@ -13,6 +13,13 @@ function fetchedTitles(result: { structuredContent?: Record<string, unknown> }):
         .sort();
 }
 
+/** The messages in the order the tool lists them. */
+function fetchedMessages(result: { structuredContent?: Record<string, unknown> }): string[] {
+    return Object.values((result.structuredContent?.topics ?? {}) as FetchedTopics)
+        .flat()
+        .map(({ message }) => message);
+}
+
 describe("ntfy_me_fetch against a real ntfy server", () => {
     const topic = uniqueTopic("e2e_fetch");
     let deploy: NtfyMessage;
@@ -70,11 +77,64 @@ describe("ntfy_me_fetch against a real ntfy server", () => {
         expect(fetchedTitles(result)).toEqual(["🚀 deploy"]);
     });
 
-    it("honours since (only messages after a given message id)", async () => {
+    it("with a message id, returns everything after it and nothing from an earlier second (#71)", async () => {
+        const own = uniqueTopic("e2e_since");
+        const publish = (message: string) => publishDirect(ntfyUrl, { topic: own, message });
+        const nextSecond = () => new Promise((resolve) => setTimeout(resolve, 1_100));
+        await publish("earlier");
+        await nextSecond();
+        await publish("just before");
+        const marker = await publish("marker");
+        await publish("just after");
+        await nextSecond();
+        await publish("later");
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: own });
+
+        const result = await callTool(session, "ntfy_me_fetch", { since: marker.id });
+
+        // ntfy v2.31.0 and newer include what came in the marker's second, before it too.
+        expect(fetchedMessages(result).filter((message) => message !== "just before")).toEqual(["just after", "later"]);
+    });
+
+    it.each(["1d", "1w", "1d2h", "1d10h30m15s"])("accepts since=%s, which ntfy itself doesn't (#71)", async (since) => {
         session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });
 
-        const result = await callTool(session, "ntfy_me_fetch", { since: deploy.id });
+        const result = await callTool(session, "ntfy_me_fetch", { since });
 
-        expect(fetchedTitles(result)).toEqual(["French", "outage"]);
+        expect(result.isError).toBeFalsy();
+        expect(fetchedTitles(result)).toHaveLength(4);
+    });
+
+    it("says what since accepts when ntfy doesn't understand it (#71)", async () => {
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });
+
+        const result = await callTool(session, "ntfy_me_fetch", { since: "yesterday" });
+
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("Status code: 400. Check since: it takes a time span such as 10m");
+    });
+
+    it("doesn't blame since for another 400, such as a topic name ntfy keeps for itself (#71)", async () => {
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: "account" });
+
+        const result = await callTool(session, "ntfy_me_fetch", {});
+
+        expect(result.content[0].text).toBe("Failed to fetch ntfy messages. Status code: 400");
+    });
+
+    // The steps of skills/ntfy-me-ask.
+    it("finds the replies to a question by the id ntfy_me returned for it (#71)", async () => {
+        const own = uniqueTopic("e2e_ask");
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: own });
+        await publishDirect(ntfyUrl, { topic: own, message: "SQLITE" });
+
+        const asked = await callTool(session, "ntfy_me", { title: "Which database?", message: "SQLITE or POSTGRES?" });
+        await publishDirect(ntfyUrl, { topic: own, message: "postgres" });
+        const polled = await callTool(session, "ntfy_me_fetch", { since: "15m" });
+
+        const [messages] = Object.values((polled.structuredContent?.topics ?? {}) as FetchedTopics);
+        const question = messages.findIndex(({ id }) => id === asked.structuredContent?.id);
+        expect(question).toBe(1);
+        expect(messages.slice(question + 1).map(({ message }) => message)).toEqual(["postgres"]);
     });
 });

@@ -36,7 +36,7 @@ jobs:
     steps:
       - name: Wait for build-and-test check
         id: wait_for_tests_check
-        uses: lewagon/wait-on-check-action@78dd4dd5d9b337c14c3c81f79e53bf7d222435c1 # v1.6.1
+        uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           check-name: ${{ env.CHECK_NAME }}
@@ -56,7 +56,7 @@ jobs:
     steps:
       - name: Checkout code
         id: checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Resolve release version
         if: github.event_name == 'release'
@@ -71,6 +71,13 @@ jobs:
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The server reports the version in package.json, which the image contains.
+      - name: Sync package version to release tag
+        if: github.event_name == 'release'
+        id: sync_package_version
+        run: npm version "${{ steps.release_version.outputs.version }}"
+          --no-git-tag-version --allow-same-version
 
       - name: Generate image tags
         id: image_tags
@@ -95,18 +102,18 @@ jobs:
 
       - name: Set up QEMU
         id: setup_qemu
-        uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: ${{ env.PLATFORMS }}
 
       - name: Set up Docker Buildx
         id: setup_buildx
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to Docker Hub
         if: github.event_name == 'release'
         id: login_dockerhub
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -114,7 +121,7 @@ jobs:
       - name: Login to GitHub Container Registry
         if: github.event_name == 'release'
         id: login_ghcr
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.GHCR_REGISTRY }}
           username: ${{ github.actor }}
@@ -122,7 +129,7 @@ jobs:
 
       - name: Build Docker image
         id: build_docker_image
-        uses: docker/build-push-action@d08e5c354a6adb9ed34480a06d141179aa583294 # v7.0.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: ${{ github.event_name == 'release' }}
@@ -134,22 +141,32 @@ jobs:
       - name: Generate GHCR artifact attestation
         if: github.event_name == 'release'
         id: attest_ghcr
-        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.GHCR_REGISTRY }}/${{ env.GHCR_IMAGE }}
           subject-digest: ${{ steps.build_docker_image.outputs.digest }}
           push-to-registry: true
 
+      # Also runs on a manual dispatch, which pushes no image, to retry a failed
+      # update or prove a new DOCKERHUB_TOKEN. Dispatch it from the branch whose
+      # docker/README.md should go live. A failure turns a manual run red, but
+      # never a release: by then the images are already published (#61).
       - name: Update Docker Hub description
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         id: update_dockerhub_description
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        continue-on-error: ${{ github.event_name == 'release' }}
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.DOCKERHUB_IMAGE }}
           short-description: ${{ env.DOCKERHUB_DESCRIPTION }}
-          readme-filepath: ./README.md
+          readme-filepath: ./docker/README.md
+
+      - name: Warn if the Docker Hub description wasn't updated
+        if: ${{ !cancelled() && steps.update_dockerhub_description.outcome == 'failure' }}
+        run: |
+          echo "::warning title=Docker Hub description not updated::The images are not affected. A Forbidden error usually means DOCKERHUB_TOKEN lacks the Read, Write, Delete scope. Fix it, then run this workflow manually to retry, from the branch whose docker/README.md should go live."
 
       - name: Summarize Docker workflow
         if: ${{ always() }}
@@ -169,6 +186,7 @@ jobs:
             echo "| Wait for tests job | yes | ${{ needs.wait-for-tests.result }} |"
             echo "| Checkout code | ${{ steps.checkout.outcome == 'success' && 'yes' || steps.checkout.outcome == 'failure' && 'yes' || steps.checkout.outcome == 'cancelled' && 'yes' || 'no' }} | ${{ steps.checkout.outcome || 'skipped' }} |"
             echo "| Resolve release version | ${{ steps.release_version.outcome == 'success' && 'yes' || steps.release_version.outcome == 'failure' && 'yes' || steps.release_version.outcome == 'cancelled' && 'yes' || 'no' }} | ${{ steps.release_version.outcome || 'skipped' }} |"
+            echo "| Sync package version | ${{ steps.sync_package_version.outcome == 'success' && 'yes' || steps.sync_package_version.outcome == 'failure' && 'yes' || steps.sync_package_version.outcome == 'cancelled' && 'yes' || 'no' }} | ${{ steps.sync_package_version.outcome || 'skipped' }} |"
             echo "| Generate image tags | ${{ steps.image_tags.outcome == 'success' && 'yes' || steps.image_tags.outcome == 'failure' && 'yes' || steps.image_tags.outcome == 'cancelled' && 'yes' || 'no' }} | ${{ steps.image_tags.outcome || 'skipped' }} |"
             echo "| Set up QEMU | ${{ steps.setup_qemu.outcome == 'success' && 'yes' || steps.setup_qemu.outcome == 'failure' && 'yes' || steps.setup_qemu.outcome == 'cancelled' && 'yes' || 'no' }} | ${{ steps.setup_qemu.outcome || 'skipped' }} |"
             echo "| Set up Docker Buildx | ${{ steps.setup_buildx.outcome == 'success' && 'yes' || steps.setup_buildx.outcome == 'failure' && 'yes' || steps.setup_buildx.outcome == 'cancelled' && 'yes' || 'no' }} | ${{ steps.setup_buildx.outcome || 'skipped' }} |"

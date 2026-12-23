@@ -1,5 +1,6 @@
 import { z } from "zod";
-export const NTFY_TOPIC_MAX_LENGTH = 128;
+/** ntfy's own limit; it answers 404 to every request for a longer topic (#70). */
+export const NTFY_TOPIC_MAX_LENGTH = 64;
 export const NTFY_TOPIC_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const ntfyTopicSchema = z
     .string()

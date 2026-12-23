@@ -18,10 +18,11 @@ export interface McpSession {
 }
 
 /**
- * Starts build/index.js the way an MCP client does (stdio), with only the
- * given env (plus PATH), from a fresh empty directory so no .env applies.
+ * Starts the server (build/index.js unless args name another) the way an MCP client
+ * does (stdio), with only the given env (plus PATH), from a fresh empty directory
+ * so no .env applies.
  */
-export async function connect(env: Record<string, string>): Promise<McpSession> {
+export async function connect(env: Record<string, string>, args = [entry]): Promise<McpSession> {
     if (!env.NTFY_URL) {
         // Without it the server would default to the public ntfy.sh.
         throw new Error("e2e sessions need an explicit NTFY_URL");
@@ -30,7 +31,7 @@ export async function connect(env: Record<string, string>): Promise<McpSession> 
     const removeCwd = () => rmSync(cwd, { recursive: true, force: true });
     const transport = new StdioClientTransport({
         command: process.execPath,
-        args: [entry],
+        args,
         cwd,
         env: { PATH: process.env.PATH ?? "", ...env },
         stderr: "pipe",
@@ -89,6 +90,8 @@ export interface NtfyMessage {
     content_type?: string;
     actions?: Array<{ action: string; label: string; url?: string }>;
     click?: string;
+    icon?: string;
+    attachment?: { name: string; url: string };
 }
 
 /** Reads a topic through ntfy's own API, independently of the server under test. */

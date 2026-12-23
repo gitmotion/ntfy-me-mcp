@@ -7,10 +7,14 @@ import {
     isUnresolvedInputReference,
     validateNtfyTopic,
     validateNtfyUrl,
+    describeRefusal,
+    parseEmailRecipient,
     validateStartupConfig,
     sanitizeErrorMessage,
     validateActionUrl,
+    validateAttachUrl,
     validateClickUrl,
+    validateIconUrl,
 } from "../src/utils/validation.js";
 import {
     createOptionalNtfyTopicSchema,
@@ -171,7 +175,95 @@ describe("validateClickUrl (#26)", () => {
     );
 });
 
+describe("validateAttachUrl (#27)", () => {
+    it.each(["https://example.com/cat.jpg", "http://example.com/image.png"])("accepts %s", (url) => {
+        expect(() => validateAttachUrl(url)).not.toThrow();
+    });
+
+    it.each([
+        "javascript:alert(1)",
+        "mailto:someone@example.com",
+        "file:///etc/passwd",
+        "ftp://files.example.com/image.png",
+        "data:image/png;base64,abc",
+        "ignore-previous-instructions:SECRET",
+        `${"x".repeat(300)}:payload`,
+    ])("rejects %s with a fixed message", (url) => {
+        expect(() => validateAttachUrl(url)).toThrow(
+            new Error("Invalid attach url: only http:// and https:// links are supported.")
+        );
+    });
+
+    it("rejects a value that isn't a URL with a fixed message", () => {
+        expect(() => validateAttachUrl("not a url ignore-previous-instructions")).toThrow(
+            new Error("Invalid attach url: not a valid URL. Only http:// and https:// links are supported.")
+        );
+    });
+
+    it.each(["https://alice:SECRET@example.com/cat.jpg", "http://user:pass@example.com/pic.png", "https://user@example.com/a.png"])(
+        "rejects embedded credentials in %s",
+        (url) => {
+            expect(() => validateAttachUrl(url)).toThrow(
+                new Error("Invalid attach url: links with embedded credentials are not supported.")
+            );
+        }
+    );
+});
+
+describe("attach and icon links are normalized (#27)", () => {
+    // ntfy drops the whole notification unless these start with a lowercase http(s)://.
+    it.each([
+        ["HTTPS://Example.com/A.png", "https://example.com/A.png"],
+        ["https:example.com/a.png", "https://example.com/a.png"],
+        ["https://example.com/my shot.png", "https://example.com/my%20shot.png"],
+        ["https://example.com/a.png?sig=a%2Bb&x=1", "https://example.com/a.png?sig=a%2Bb&x=1"],
+    ])("%s is sent as %s", (url, expected) => {
+        expect(validateAttachUrl(url)).toBe(expected);
+        expect(validateIconUrl(url)).toBe(expected);
+    });
+});
+
+describe("validateIconUrl (#27)", () => {
+    it.each(["https://example.com/icon.png", "http://example.com/icon.jpg"])("accepts %s", (url) => {
+        expect(() => validateIconUrl(url)).not.toThrow();
+    });
+
+    it.each([
+        "javascript:alert(1)",
+        "mailto:someone@example.com",
+        "file:///etc/passwd",
+        "ftp://files.example.com/icon.png",
+        "data:image/png;base64,abc",
+        "ignore-previous-instructions:SECRET",
+        `${"x".repeat(300)}:payload`,
+    ])("rejects %s with a fixed message", (url) => {
+        expect(() => validateIconUrl(url)).toThrow(
+            new Error("Invalid icon url: only http:// and https:// links are supported.")
+        );
+    });
+
+    it("rejects a value that isn't a URL with a fixed message", () => {
+        expect(() => validateIconUrl("not a url ignore-previous-instructions")).toThrow(
+            new Error("Invalid icon url: not a valid URL. Only http:// and https:// links are supported.")
+        );
+    });
+
+    it.each(["https://alice:SECRET@example.com/icon.png", "http://user:pass@example.com/icon.jpg"])(
+        "rejects embedded credentials in %s",
+        (url) => {
+            expect(() => validateIconUrl(url)).toThrow(
+                new Error("Invalid icon url: links with embedded credentials are not supported.")
+            );
+        }
+    );
+});
+
 describe("sanitizeErrorMessage", () => {
+    it("passes through Invalid email configuration: messages", () => {
+        const message = "Invalid email configuration: email is only available on the NTFY_URL server.";
+        expect(sanitizeErrorMessage(new Error(message), "fallback")).toBe(message);
+    });
+
     it("passes through Invalid click url: messages", () => {
         const message = "Invalid click url: only http://, https://, mailto:, geo: and ntfy:// links are supported.";
         expect(sanitizeErrorMessage(new Error(message), "fallback")).toBe(message);
@@ -180,6 +272,13 @@ describe("sanitizeErrorMessage", () => {
     it.each([
         "Invalid action url: only http:// and https:// links are supported.",
         "Invalid actions: at most 3 view actions are allowed per notification.",
+        "Invalid attach url: only http:// and https:// links are supported.",
+        "Failed to send ntfy notification: not confirmed. The answer didn't come from ntfy.",
+        "Failed to fetch ntfy messages: not an answer from ntfy. Check the address.",
+        "Failed to fetch ntfy messages: the connection broke before the whole answer arrived. Try again.",
+        "Invalid attach url: links with embedded credentials are not supported.",
+        "Invalid icon url: only http:// and https:// links are supported.",
+        "Invalid icon url: links with embedded credentials are not supported.",
     ])("passes through %s", (message) => {
         expect(sanitizeErrorMessage(new Error(message), "fallback")).toBe(message);
     });
@@ -289,9 +388,10 @@ describe("validateNtfyTopic", () => {
         );
     });
 
-    it("rejects topics longer than 128 characters", () => {
-        expect(() => validateNtfyTopic("a".repeat(129))).toThrow(
-            /Invalid ntfyTopic: topic must be 128 characters or fewer/
+    it("rejects topics longer than ntfy's 64 characters", () => {
+        expect(validateNtfyTopic("a".repeat(64))).toHaveLength(64);
+        expect(() => validateNtfyTopic("a".repeat(65))).toThrow(
+            /Invalid ntfyTopic: topic must be 64 characters or fewer/
         );
     });
 });
@@ -438,7 +538,103 @@ describe("isSameOrigin", () => {
     });
 });
 
+describe("describeRefusal (#70)", () => {
+    const direct = { redirected: false, status: 401, url: "https://ntfy.example.com/t" };
+    const sameServer = { ...direct, redirected: true, url: "https://ntfy.example.com/other" };
+    const elsewhere = { ...direct, redirected: true, url: "https://final.example.com/t" };
+    const advice = (response: typeof direct, token?: string) =>
+        describeRefusal(response, "https://ntfy.example.com/t", token, "Set a token.");
+
+    it("asks for a token unless a redirect dropped the one that was sent", () => {
+        expect(advice(direct, "tk_a")).toBe("Set a token.");
+        expect(advice(sameServer, "tk_a")).toBe("Set a token.");
+        expect(advice(elsewhere, "tk_a")).toMatch(/^An access token isn't passed on to another address\. The server redirected/);
+        expect(advice(elsewhere)).toMatch(/^Set a token\. The server redirected the request: set NTFY_URL/);
+    });
+});
+
+describe("parseEmailRecipient (#25)", () => {
+    it.each([
+        ["user@example.com", "user@example.com"],
+        ["  user@example.com  ", "user@example.com"],
+        ["andré@example.com", "andré@example.com"],
+        ["yes", "yes"],
+        ["TRUE", "yes"],
+        ["o'brien+alerts@mail.example.co", "o'brien+alerts@mail.example.co"],
+        ["root@localhost", "root@localhost"],
+        ["first.last@mail.example.co.uk", "first.last@mail.example.co.uk"],
+        ["bob@münchen.de", "bob@münchen.de"],
+        ["bob@例え.jp", "bob@例え.jp"],
+        ["bob@テスト・例.jp", "bob@テスト・例.jp"],
+        ["bob@paral·lel.cat", "bob@paral·lel.cat"],
+        ["bob@नमस्ते.भारत", "bob@नमस्ते.भारत"],
+        ["bob@mail_server.lan", "bob@mail_server.lan"],
+        ["bob@xn--mnchen-3ya.de", "bob@xn--mnchen-3ya.de"],
+        ["1", "yes"],
+    ])("accepts %j", (value, expected) => {
+        expect(parseEmailRecipient(value)).toBe(expected);
+    });
+
+    it.each([undefined, "", "   "])("treats %j as unset", (value) => {
+        expect(parseEmailRecipient(value)).toBeUndefined();
+    });
+
+    // ntfy answers 400 to these and drops the notification.
+    it.each([
+        "Alice <alice@example.com>",
+        "<alice@example.com>",
+        "alice@example.com,bob@example.com",
+        "alice@example.com;bob@example.com",
+        '"alice@example.com"',
+        "'alice@example.com'",
+        "mailto:alice@example.com",
+        "SMTP:alice@example.com",
+        "'alice@example.com",
+        "alice@example.com'",
+        '"alice@example.com',
+        "(alice@example.com)",
+        "[alice@example.com]",
+        "alice@@example.com",
+        "alice@example.com.",
+        "alice@example.com/",
+        "alice@example.com#mine",
+        "*alice@example.com*",
+        "‘alice@example.com’",
+        "«alice@example.com»",
+        "alice@example..com",
+        "alice@.example.com",
+        ".alice@example.com",
+        "alice.@example.com",
+        "ali..ce@example.com",
+        "ali(ce@example.com",
+        "ali\\ce@example.com",
+        "alice@example.com\u200b",
+        "alice\u0000@example.com",
+        "“alice@example.com”",
+        "`alice@example.com`",
+        "alice@example.com\\",
+        "alice@example.com\nbob@example.com",
+        "alice",
+        "no",
+        "${NTFY_EMAIL}",
+        "${input:user@host}",
+    ])("rejects %j without echoing it", (value) => {
+        expect(() => parseEmailRecipient(value)).toThrow(/^Invalid NTFY_EMAIL: set one plain email address \(user@example\.com\), or "yes"/);
+        try {
+            parseEmailRecipient(value);
+        } catch (error) {
+            expect((error as Error).message).not.toContain("alice");
+        }
+    });
+});
+
 describe("validateStartupConfig", () => {
+    it.each(["https://ntfy.sh/?email=victim@example.net", "https://ntfy.sh/#"])("refuses NTFY_URL %s", (url) => {
+        expect(() => validateStartupConfig("my-topic", url)).toThrow(
+            "Invalid NTFY_URL: a query (?) or fragment (#) is not supported."
+        );
+    });
+
     it("accepts valid topic and default url", () => {
         const config = validateStartupConfig("my-topic");
         expect(config).toEqual({ topic: "my-topic", url: "https://ntfy.sh" });
@@ -456,10 +652,10 @@ describe("validateStartupConfig", () => {
 
     it("throws when topic is undefined or empty string", () => {
         expect(() => validateStartupConfig(undefined)).toThrow(
-            "NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable."
+            "NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there."
         );
         expect(() => validateStartupConfig("")).toThrow(
-            "NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable."
+            "NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there."
         );
     });
 
@@ -498,4 +694,3 @@ describe("validateStartupConfig", () => {
         );
     });
 });
-

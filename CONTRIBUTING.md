@@ -46,17 +46,23 @@ A docs-only change should leave `build/` untouched. `git status` after `npm run 
 | `tests/messages.test.ts` | fetch request building and NDJSON parsing (network mocked) |
 | `tests/validation.test.ts` | URL/topic validation and error sanitization |
 | `tests/*Schema.test.ts` | Zod schema behavior |
-| `tests/actions.test.ts`, `tests/markdown.test.ts` | URL → view-action and markdown detection |
+| `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts` | Finding links, and the buttons, images and markdown detected in a message |
 | `tests/stdout.test.ts` | Spawns `build/index.js` (run `npm run build` first): stdout hygiene, the unresolved `${input:…}` token exit, `./.env` loading, and dotenv option pinning |
 | `tests/serverToolList.test.ts` | Spawns `build/index.js`: env → tool-schema wiring (topic/url overrides, `NTFY_TOPICS_ALLOWLIST`) |
+| `tests/skills.test.ts` | The Agent Skills in `skills/`: spec rules, and every example call parsed with the tools' real schemas |
+| `tests/install.test.ts` | The README's install buttons, the Claude Code plugin and the Claude Desktop manifest: right server, a topic to fill in, no token in a link |
+| `tests/docs.test.ts` | Every env var the server reads is documented in `README.md`, `docker/README.md` and `.env.example` |
+| `tests/workflows.test.ts` | Every GitHub action is pinned to a commit with its version, and the Docker image gets the release's version |
 | `tests/e2e/*.e2e.test.ts` | **End to end** (`npm run test:e2e`, needs Docker and a build): the built server over MCP stdio against real ntfy servers, checked through ntfy's own API. Publishing, non-ASCII, markdown/actions, fetch filters, auth, destination control |
+
+If you change a tool parameter, a setting, a default or an error message, update the documents listed under *Docs that must move with the code* in [AGENTS.md](AGENTS.md), the Agent Skills in `skills/` included: they teach users' agents how to call the tools.
 
 ## Local Validation
 
 - Type-check quickly with `npm run typecheck` while you work. It checks `src/` and the tests (`tsconfig.test.json`).
 - Build the project with `npm run build`, which also type-checks.
 - Run the test suite before submitting changes with `npm test`.
-- If you touched request building, headers, auth or routing, also run `npm run build && npm run test:e2e`. It starts two ntfy containers (`binwiederhier/ntfy:v2.28.0`, pinned by digest in `tests/e2e/docker.ts`, or `NTFY_E2E_IMAGE`) on free loopback ports and removes them afterwards. On Ctrl-C or SIGTERM a detached cleanup process removes them, then checks once more 15 s later in case one was still starting. If any are left (for example after SIGKILL), remove them with `docker ps -aq --filter label=ntfy-me-e2e | xargs -r docker rm -f` (works in bash and zsh, and does nothing when there's nothing to remove).
+- If you touched request building, headers, auth or routing, also run `npm run build && npm run test:e2e`. It starts three ntfy containers (`binwiederhier/ntfy:v2.38.4`, pinned by digest in `tests/e2e/docker.ts`, or `NTFY_E2E_IMAGE`) on free loopback ports and removes them afterwards. On Ctrl-C or SIGTERM a detached cleanup process removes them, then checks once more 15 s later in case one was still starting. If any are left (for example after SIGKILL), remove them with `docker ps -aq --filter label=ntfy-me-e2e | xargs -r docker rm -f` (works in bash and zsh, and does nothing when there's nothing to remove).
 - Run the server locally with `npm start` or `node build/index.js` (requires `NTFY_TOPIC`, e.g. from a `.env` file).
 - Ensure the code is clean, well documented, and consistent with the existing project style.
 
@@ -69,7 +75,8 @@ CI (`.github/workflows/build-and-test.yml`) runs on every push and pull request:
 Releases are cut by the maintainer. Publishing a GitHub release tagged `vX.Y.Z` triggers:
 
 - `publish-npm.yml`: waits for `build-and-test`, syncs `package.json` to the tag version, builds, and runs `npm publish --provenance`.
-- `publish-docker.yml`: waits for `build-and-test`, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z` and `latest` to Docker Hub and GHCR. On ordinary pushes and PRs it only builds, as a check.
+- `publish-mcpb.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `ntfy-me-mcp.mcpb` (`npm run bundle`) and attaches it to the release. The README's Claude Desktop button downloads it from the latest release. If a release has no bundle, run the workflow manually with the release's tag.
+- `publish-docker.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z`, `latest` and `sha-<commit>` to Docker Hub and GHCR, and updates the Docker Hub page from `docker/README.md`. If only that last step fails, the run stays green with a warning. To retry it, or to test a new `DOCKERHUB_TOKEN`, run the workflow manually from the branch whose `docker/README.md` should go live: a manual run pushes no image, and fails if the page can't be updated. On ordinary pushes and PRs it only builds, as a check.
 
 Contributors don't need to bump the version in their PRs.
 
@@ -98,6 +105,11 @@ Contributors don't need to bump the version in their PRs.
       <td><code>npm run typecheck</code></td>
       <td><code>tsc --noEmit &amp;&amp; tsc -p tsconfig.test.json</code></td>
       <td>Type-checks <code>src/</code> and the tests without emitting output. Use this for fast manual type-checking without triggering a full build.</td>
+    </tr>
+    <tr>
+      <td><code>npm run bundle</code></td>
+      <td><code>node mcpb/build.mjs</code></td>
+      <td>Builds <code>ntfy-me-mcp.mcpb</code>, the one-click install for Claude Desktop, from <code>build/</code>. Needs the <code>zip</code> command and <code>npm run build</code> first.</td>
     </tr>
     <tr>
       <td><code>npm start</code></td>

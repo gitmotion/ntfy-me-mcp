@@ -1,4 +1,4 @@
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, inject, it } from "vitest";
 import { callTool, connect, type McpSession, pollTopic, uniqueTopic } from "./helpers.js";
@@ -61,7 +61,7 @@ describe("destination control (#21, #34) against real ntfy servers", () => {
         const foreign = createServer((request, response) => {
             seen.push(request.headers);
             request.resume();
-            response.writeHead(200, { "content-type": "application/json" }).end("{}");
+            response.writeHead(200, { "content-type": "application/json" }).end('{"id":"xE73Iyuabi","event":"message"}');
         });
         await new Promise<void>((resolve) => foreign.listen(0, "127.0.0.1", resolve));
         const foreignUrl = `http://127.0.0.1:${(foreign.address() as AddressInfo).port}`;
@@ -85,5 +85,44 @@ describe("destination control (#21, #34) against real ntfy servers", () => {
         } finally {
             await new Promise<void>((resolve) => foreign.close(() => resolve()));
         }
+    });
+});
+
+describe("an NTFY_URL that redirects to a real ntfy server (#69)", () => {
+    let session: McpSession | undefined;
+    let redirector: Server | undefined;
+
+    afterEach(async () => {
+        await session?.close();
+        session = undefined;
+        redirector?.close();
+        redirector = undefined;
+    });
+
+    it.each([
+        [301, false],
+        [302, false],
+        [303, false],
+        [307, true],
+        [308, true],
+    ])("on a %i, reports what really happened (published: %s)", async (status, published) => {
+        const topic = uniqueTopic(`e2e_redirect_${status}`);
+        redirector = createServer((request, response) => {
+            request.resume();
+            request.on("end", () => response.writeHead(status, { location: `${ntfyUrl}${request.url}` }).end());
+        });
+        await new Promise<void>((resolve) => redirector?.listen(0, "127.0.0.1", resolve));
+        const url = `http://127.0.0.1:${(redirector.address() as AddressInfo).port}`;
+        session = await connect({ NTFY_URL: url, NTFY_TOPIC: topic });
+
+        const result = await callTool(session, "ntfy_me", { title: "T", message: "m" });
+        const fetched = await callTool(session, "ntfy_me_fetch", {});
+
+        expect(await pollTopic(ntfyUrl, topic)).toHaveLength(published ? 1 : 0);
+        expect(!result.isError).toBe(published);
+        if (!published) {
+            expect(result.content[0].text).toContain("set NTFY_URL to its final address");
+        }
+        expect(fetched.isError).toBeFalsy();
     });
 });

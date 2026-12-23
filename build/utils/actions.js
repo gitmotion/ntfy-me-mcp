@@ -1,53 +1,51 @@
-// URL regex pattern to find URLs in text
-const URL_PATTERN = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)/gi;
+import { domainToUnicode } from "node:url";
+import { isSameLink, readLinks } from "./links.js";
+import { NTFY_MAX_ACTIONS, validateActionUrl } from "./validation.js";
 /**
- * Clean a URL by removing trailing markdown-related characters
- * @param url The URL to clean
- * @returns Cleaned URL
+ * Whether a link in a message gets a button: the rules for one the agent asks for
+ * (#29), and a host with a dot, because "localhost" is another machine on a phone.
  */
-function cleanUrl(url) {
-    // Remove trailing parenthesis that might be from markdown
-    if (url.endsWith(')')) {
-        // Only remove if it's not part of a properly encoded URL
-        const hasOpenParen = url.slice(0, -1).includes('(');
-        if (!hasOpenParen) {
-            url = url.slice(0, -1);
-        }
+function getsButton(url) {
+    try {
+        validateActionUrl(url);
     }
-    return url.trim();
+    catch {
+        return false;
+    }
+    // The dot as written, because a URL parser reads "http://123" as 0.0.0.123.
+    return /^https?:\/\/[^/?#:]*\.[^/?#:.]/i.test(url) && !/\.localhost\.?$/.test(new URL(url).hostname);
+}
+/** The site's name for the label: "github" or "münchen.de". */
+function describeSite(url) {
+    const { hostname } = new URL(url);
+    const name = domainToUnicode(hostname);
+    // Letters of another alphabet stay encoded: "аpple.com" with a Cyrillic "а" must not pass for Apple.
+    const isLatin = /^[\p{ASCII}ßæøœłđþð]*$/u.test(name.normalize('NFD').replace(/\p{M}/gu, ''));
+    return (isLatin ? name : hostname)
+        .replace(/^www\./, '')
+        .replace(/\.(com|org|net|io|dev)$/, '');
 }
 /**
  * Extract URLs from text and create view actions
  *
  * @param text The text to process for URLs
- * @returns Array of view actions
+ * @param attachedUrl The image already attached to the notification, which needs no button (#27)
+ * @returns Array of view actions, one for each of the first links
  */
-export function processActions(text) {
-    // Using matchAll to get all matches with their positions
-    const urlMatches = Array.from(text.matchAll(new RegExp(URL_PATTERN)));
-    const actions = [];
-    if (urlMatches.length === 0) {
-        return actions;
-    }
-    // Process URLs for actions (first 3)
-    const actionUrls = urlMatches
-        .slice(0, Math.min(3, urlMatches.length))
-        .map(match => cleanUrl(match[0]));
-    for (const url of actionUrls) {
-        let label;
-        try {
-            const urlObj = new URL(url);
-            label = urlObj.hostname.replace(/^www\./, '').replace(/\.(com|org|net|io|dev)$/, '');
+export function processActions(text, attachedUrl) {
+    const urls = new Set();
+    for (const url of readLinks(text)) {
+        if (getsButton(url) && !(attachedUrl && isSameLink(url, attachedUrl))) {
+            urls.add(url);
         }
-        catch {
-            label = 'link';
+        if (urls.size === NTFY_MAX_ACTIONS) {
+            break;
         }
-        actions.push({
-            action: "view",
-            label: `Open ${label}`,
-            url,
-            clear: true
-        });
     }
-    return actions;
+    return [...urls].map((url) => ({
+        action: 'view',
+        label: `Open ${describeSite(url)}`,
+        url,
+        clear: true,
+    }));
 }

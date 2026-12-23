@@ -1,16 +1,59 @@
 import { encodeHeaderValue } from './headers.js';
-import { Logger } from './logger.js';
+import { describeError, Logger } from './logger.js';
 import {
   messageDataSchema,
   type MessageData,
 } from '../schemas/messageData.schema.js';
+import { ntfyEventSchema, sinceRefusedSchema } from '../schemas/ntfyAnswer.schema.js';
 import {
   ntfyFetchOptionsSchema,
   type NtfyFetchOptions,
 } from '../schemas/ntfyFetchOptions.schema.js';
-import { validateAccessToken, validateNtfyTopic, validateNtfyUrl } from './validation.js';
+import {
+  NOT_NTFY_HINT,
+  REDIRECT_NOT_FOLLOWED_HINT,
+  describeRedirect,
+  describeRefusal,
+  validateAccessToken,
+  validateNtfyTopic,
+  validateNtfyUrl,
+} from './validation.js';
 
 const logger = Logger.getInstance();
+
+/** The parsed line, or undefined if it isn't JSON. */
+function parseLine(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * ntfy's time spans stop at hours, and it answers 400 to "1d" (#71). So days and weeks
+ * are sent as hours: "1d" as "+24h", "1d12h" as "+24h12h", which ntfy adds up. The
+ * plus keeps it from looking like a message id: any 12 letters and digits are one.
+ */
+function toNtfySince(since: string | number): string {
+  return String(since)
+    .trim()
+    .replace(/^(\d{1,5})([dw])((?:\d+[hms])*)$/i, (_, count: string, unit: string, rest: string) =>
+      `+${Number(count) * (unit.toLowerCase() === 'd' ? 24 : 7 * 24)}h${rest.toLowerCase()}`
+    );
+}
+
+const SINCE_HINT =
+  ". Check since: it takes a time span such as 10m, 2h or 1d, a Unix time in seconds, a message id, or all.";
+
+/** Whether ntfy refused the request because of `since`. */
+async function isSinceRefused(response: Response): Promise<boolean> {
+  if (response.status !== 400) {
+    return false;
+  }
+
+  return sinceRefusedSchema.safeParse(await response.json().catch(() => undefined)).success;
+}
 
 /**
  * Fetches cached messages from an ntfy server
@@ -38,7 +81,7 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
     endpoint.searchParams.set('poll', '1');
 
     if (parsedOptions.since !== undefined && parsedOptions.since !== null) {
-      endpoint.searchParams.set('since', String(parsedOptions.since));
+      endpoint.searchParams.set('since', toNtfySince(parsedOptions.since));
     }
 
     // Prepare headers
@@ -93,37 +136,59 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<Record<s
     );
 
     // Make the API call
-    const response = await fetch(endpoint.toString(), { headers });
+    const response = await fetch(endpoint.toString(), {
+      headers,
+      redirect: parsedOptions.followRedirects ? 'follow' : 'manual',
+    });
 
     if (!response.ok) {
       // Handle authentication errors
       if (response.status === 401 || response.status === 403) {
         throw new Error(
           'Authentication failed when fetching messages. ' +
-          `This ntfy topic requires an access token.`
+          describeRefusal(response, endpoint.href, parsedOptions.token, 'This ntfy topic requires an access token.')
         );
       }
 
       // Handle other errors
       throw new Error(
-        `Failed to fetch ntfy messages. Status code: ${response.status}`
+        `Failed to fetch ntfy messages. Status code: ${response.status}` +
+        (!parsedOptions.followRedirects && response.status >= 300 && response.status < 400
+          ? REDIRECT_NOT_FOLLOWED_HINT
+          : '') +
+        (describeRedirect(response) && `.${describeRedirect(response)}`) +
+        ((await isSinceRefused(response)) ? SINCE_HINT : '')
       );
     }
 
     // Get the raw response data
-    const rawResponse = await response.text();
-    if (!rawResponse) return null;
+    const rawResponse = await response.text().catch((error: unknown) => {
+      logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
+      throw new Error('Failed to fetch ntfy messages: the connection broke before the whole answer arrived. Try again.');
+    });
 
     // Process the response as line-delimited JSON
-    const messageData: MessageData[] = rawResponse
-      .split('\n') // Split by newlines
-      .filter((line: string) => line.trim().length > 0) // Remove empty lines
-      .map((line: string) => {
-        let parsedLine: unknown;
+    const lines = rawResponse
+      .split('\n')
+      .filter((line: string) => line.trim().length > 0)
+      .map(parseLine);
 
-        try {
-          parsedLine = JSON.parse(line); // Parse each line as JSON
-        } catch {
+    // Another server's answer, e.g. a login page, is not an empty topic (#69). ntfy
+    // names the format even when there is nothing to send.
+    const isFromNtfy =
+      lines.length > 0
+        ? lines.some((line) => ntfyEventSchema.safeParse(line).success)
+        : response.headers.get('content-type')?.includes('ndjson');
+    if (!isFromNtfy) {
+      throw new Error(
+        'Failed to fetch ntfy messages: not an answer from ntfy.' + (describeRedirect(response) || NOT_NTFY_HINT)
+      );
+    }
+    if (lines.length === 0) return null;
+
+    const messageData: MessageData[] = lines
+      .map((parsedLine) => {
+        if (parsedLine === undefined) {
           logger.warn('Skipping invalid JSON line returned by ntfy server.');
           return null; // Skip invalid JSON lines
         }
