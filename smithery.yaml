@@ -39,6 +39,10 @@ startCommand:
         type: boolean
         default: false
         description: Email every notification unless a call opts out (needs email)
+      autoAttach:
+        type: boolean
+        default: true
+        description: Attach the first image linked in a message
   commandFunction:
     # A JS function that produces the CLI command based on the given config to start the MCP on stdio.
     |-
@@ -53,7 +57,8 @@ startCommand:
         config.allowTopicOverride === true ? { NTFY_ALLOW_TOPIC_OVERRIDE: 'true' } : {},
         config.allowUrlOverride === true ? { NTFY_ALLOW_URL_OVERRIDE: 'true' } : {},
         config.email ? { NTFY_EMAIL: config.email } : {},
-        config.emailDefault === true ? { NTFY_EMAIL_DEFAULT: 'true' } : {}
+        config.emailDefault === true ? { NTFY_EMAIL_DEFAULT: 'true' } : {},
+        config.autoAttach === false ? { NTFY_AUTO_ATTACH: 'false' } : {}
       )
     })
   exampleConfig:

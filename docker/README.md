@@ -73,6 +73,7 @@ To reach an ntfy server running on the same machine, use `http://host.docker.int
 | `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | `true` lets the agent choose another ntfy server |
 | `NTFY_EMAIL` | No | none | Address notifications can also be emailed to, or `yes` for your ntfy account's verified address. Needs an ntfy server with email enabled |
 | `NTFY_EMAIL_DEFAULT` | No | `false` | `true` emails every notification unless a call opts out. Needs `NTFY_EMAIL` |
+| `NTFY_AUTO_ATTACH` | No | `true` | `false` stops attaching the first image linked in a message |
 
 ## Tools
 

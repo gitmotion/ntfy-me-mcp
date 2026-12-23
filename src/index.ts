@@ -71,6 +71,7 @@ const NTFY_ALLOW_URL_OVERRIDE = parseBooleanEnv(
   process.env.NTFY_ALLOW_URL_OVERRIDE
 );
 const NTFY_EMAIL_DEFAULT = parseBooleanEnv(process.env.NTFY_EMAIL_DEFAULT);
+const NTFY_AUTO_ATTACH = parseBooleanEnv(process.env.NTFY_AUTO_ATTACH, true);
 
 async function initializeServer() {
   if (unusedSettings.length > 0) {
@@ -192,12 +193,17 @@ async function initializeServer() {
     );
   }
 
+  if (!NTFY_AUTO_ATTACH) {
+    logger.info("Images in a message aren't attached automatically (NTFY_AUTO_ATTACH).");
+  }
+
   const { handleNotifyTool, handleFetchTool } = createToolHandlers({
     getDefaultTopic: () => NTFY_TOPIC,
     getDefaultUrl: () => NTFY_URL,
     getDefaultToken: () => NTFY_TOKEN,
     getDefaultEmail: () => emailRecipient,
     emailByDefault: NTFY_EMAIL_DEFAULT,
+    autoAttach: NTFY_AUTO_ATTACH,
     ...destinationPolicy,
   });
 
@@ -218,7 +224,7 @@ async function initializeServer() {
     title: "Send ntfy notification",
     description:
       "Send a notification to the user via ntfy. Use this tool when the user asks to 'send a notification', 'notify me', 'send me an alert', 'message me', 'ping me', or any similar request. This tool is perfect for sending status updates, alerts, reminders, or notifications about completed tasks.",
-    inputSchema: createNotifyToolInputSchema(destinationPolicy),
+    inputSchema: createNotifyToolInputSchema({ ...destinationPolicy, autoAttach: NTFY_AUTO_ATTACH }),
   }, handleNotifyTool);
 
   server.registerTool("ntfy_me_fetch", {

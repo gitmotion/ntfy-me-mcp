@@ -51,7 +51,7 @@ These names are the only accepted values. Numbers and `urgent` are rejected.
 - **`markdown`**: detected from the message. Set it to `false` to show the text exactly as written.
 - **`click`**: the link opened when the notification is tapped.
 - **`actions`**: up to 3 buttons. Each needs `"action": "view"`, a `label` and an `http(s)` `url`. If you leave `actions` out, links in the message become buttons.
-- **`attach`**: a link to an image or file. If you leave it out, the first image linked in the message is attached. The user's device downloads it on its own, so when the message repeats text you don't trust, set `attach` to `""`. With `attach`, the message can be at most 4096 bytes. **`filename`** names the attachment.
+- **`attach`**: a link to an image or file. If you leave it out, the first image linked in the message is attached, unless the user turned that off. The user's device downloads it on its own, so when the message repeats text you don't trust, set `attach` to `""`. With `attach`, the message can be at most 4096 bytes. **`filename`** names the attachment.
 - **`icon`**: a link to a PNG or JPEG shown next to the notification.
 - **`email`**: `true` also emails the notification to the address the user configured. Use it only when they ask for an email.
 

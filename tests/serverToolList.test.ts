@@ -307,6 +307,32 @@ describe("server tool list: email (#25)", () => {
     });
 });
 
+describe("server tool list: automatic images (#74)", () => {
+    const attachDescription = async (env: Record<string, string>) => {
+        const { responses, stderr } = await exchange(env, [{ method: "tools/list" }]);
+        const tools = responses.get(2)?.result?.tools as Array<{ name: string; inputSchema: { properties: Record<string, { description?: string }> } }>;
+        return { description: tools.find(({ name }) => name === "ntfy_me")?.inputSchema.properties.attach.description, stderr };
+    };
+
+    it.each<Record<string, string>>([{}, { NTFY_AUTO_ATTACH: "" }, { NTFY_AUTO_ATTACH: "true" }])(
+        "says that the first image is attached with %j",
+        async (env) => {
+            const { description, stderr } = await attachDescription(env);
+
+            expect(description).toContain("If omitted, the first image in the message is attached.");
+            expect(stderr).not.toContain("NTFY_AUTO_ATTACH");
+        }
+    );
+
+    it.each(["false", "off"])("says that nothing is attached on its own with NTFY_AUTO_ATTACH=%s", async (value) => {
+        const { description, stderr } = await attachDescription({ NTFY_AUTO_ATTACH: value });
+
+        expect(description).toContain("If omitted, nothing is attached.");
+        expect(description).not.toContain("first image");
+        expect(stderr).toContain("Images in a message aren't attached automatically (NTFY_AUTO_ATTACH).");
+    });
+});
+
 describe("server tool list: attach, filename and icon (#27)", () => {
     it("offers them on ntfy_me as plain optional strings and not on ntfy_me_fetch", async () => {
         const tools = await listTools({});

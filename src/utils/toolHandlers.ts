@@ -97,6 +97,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
     const getDefaultToken = parsedConfig.getDefaultToken ?? (() => undefined);
     const getDefaultEmail = parsedConfig.getDefaultEmail ?? (() => undefined);
     const emailByDefault = parsedConfig.emailByDefault ?? false;
+    const autoAttach = parsedConfig.autoAttach ?? true;
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
@@ -227,7 +228,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
     /**
      * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
-     * first image in the message. A message too long to be sent with an attachment
+     * first image in the message, unless NTFY_AUTO_ATTACH turned that off (#74). A message too long to be sent with an attachment
      * is sent without the detected image, and refused with an explicit one, so ntfy
      * never drops the end of it.
      */
@@ -239,7 +240,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
         const isTooLong = Buffer.byteLength(message) > NTFY_MESSAGE_SIZE_LIMIT;
         if (url === undefined) {
-            return isTooLong ? undefined : detectImageUrl(message);
+            return isTooLong || !autoAttach ? undefined : detectImageUrl(message);
         }
 
         const attachUrl = validateAttachUrl(url);

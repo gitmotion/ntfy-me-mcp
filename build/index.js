@@ -50,6 +50,7 @@ const NTFY_TOKEN = HAS_UNRESOLVED_TOKEN_INPUT || HAS_UNRESOLVED_TOKEN_PLACEHOLDE
 const NTFY_ALLOW_TOPIC_OVERRIDE = parseBooleanEnv(process.env.NTFY_ALLOW_TOPIC_OVERRIDE);
 const NTFY_ALLOW_URL_OVERRIDE = parseBooleanEnv(process.env.NTFY_ALLOW_URL_OVERRIDE);
 const NTFY_EMAIL_DEFAULT = parseBooleanEnv(process.env.NTFY_EMAIL_DEFAULT);
+const NTFY_AUTO_ATTACH = parseBooleanEnv(process.env.NTFY_AUTO_ATTACH, true);
 async function initializeServer() {
     if (unusedSettings.length > 0) {
         logger.warn(`Not using ${unusedSettings.join(", ")} from ./.env: the server's environment (your MCP client or a shell) already sets ${passedSettings.join(", ")}. All settings come from one place: set them all there, or all in ./.env.`);
@@ -143,12 +144,16 @@ async function initializeServer() {
             ? "Every notification is also emailed to NTFY_EMAIL (NTFY_EMAIL_DEFAULT=true) unless a call sets email: false."
             : "Email enabled: tools can ask for a notification to be emailed to NTFY_EMAIL.");
     }
+    if (!NTFY_AUTO_ATTACH) {
+        logger.info("Images in a message aren't attached automatically (NTFY_AUTO_ATTACH).");
+    }
     const { handleNotifyTool, handleFetchTool } = createToolHandlers({
         getDefaultTopic: () => NTFY_TOPIC,
         getDefaultUrl: () => NTFY_URL,
         getDefaultToken: () => NTFY_TOKEN,
         getDefaultEmail: () => emailRecipient,
         emailByDefault: NTFY_EMAIL_DEFAULT,
+        autoAttach: NTFY_AUTO_ATTACH,
         ...destinationPolicy,
     });
     // Create the MCP server
@@ -162,7 +167,7 @@ async function initializeServer() {
     server.registerTool("ntfy_me", {
         title: "Send ntfy notification",
         description: "Send a notification to the user via ntfy. Use this tool when the user asks to 'send a notification', 'notify me', 'send me an alert', 'message me', 'ping me', or any similar request. This tool is perfect for sending status updates, alerts, reminders, or notifications about completed tasks.",
-        inputSchema: createNotifyToolInputSchema(destinationPolicy),
+        inputSchema: createNotifyToolInputSchema({ ...destinationPolicy, autoAttach: NTFY_AUTO_ATTACH }),
     }, handleNotifyTool);
     server.registerTool("ntfy_me_fetch", {
         title: "Fetch ntfy messages",

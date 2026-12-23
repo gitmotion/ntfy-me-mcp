@@ -12,6 +12,21 @@ describe("parseBooleanEnv", () => {
             expect(parseBooleanEnv(value)).toBe(false);
         }
     );
+
+    // For a setting that is on by default, a typo must not leave it on (#74).
+    it.each([
+        [undefined, true],
+        ["", true],
+        ["  ", true],
+        ["true", true],
+        ["false", false],
+        ["0", false],
+        ["off", false],
+        ["flase", false],
+        ["${input:x}", false],
+    ])("treats %j as %j when the default is true", (value, expected) => {
+        expect(parseBooleanEnv(value, true)).toBe(expected);
+    });
 });
 
 describe("parseTopicAllowlist (#34)", () => {
