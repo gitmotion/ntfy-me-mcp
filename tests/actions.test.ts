@@ -182,10 +182,16 @@ describe('processActions', () => {
         expect(result.map(({ url }) => url)).toEqual(['https://example.org/x,b.png']);
     });
 
-    it('opens the host that a browser would, also with a space behind it', () => {
-        const [action] = processActions('[x](<https://MÜNCHEN.de >)');
-
-        expect(new URL(action.url).hostname).toBe('xn--mnchen-3ya.de');
+    // Checked as written: programs that don't read an address as browsers do see another host in
+    // "https://example.com\\@example.org".
+    it.each([
+        ['[x](<https://MÜNCHEN.de >)', 'https://xn--mnchen-3ya.de/'],
+        ['[x](<https://ex\tample.com/ä b>)', 'https://example.com/%C3%A4%20b'],
+        ['[x](https://example.com\\\\@example.org/a)', 'https://example.com/@example.org/a'],
+        ['[x](<https://example.com\\\\@example.org/a>)', 'https://example.com/@example.org/a'],
+        ['<https://example.com\\\\@example.org/a>', 'https://example.com/@example.org/a'],
+    ])('opens the host that a browser would, for every program: %s', (text, url) => {
+        expect(processActions(text).map((action) => action.url)).toEqual([url]);
     });
 
     it('makes no button for a link with embedded credentials', () => {
