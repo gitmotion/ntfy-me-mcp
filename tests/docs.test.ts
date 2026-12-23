@@ -29,6 +29,21 @@ describe("docs stay in step with the code (#61)", () => {
         expect(documented.sort()).toEqual([...envVars].sort());
     });
 
+    // Someone copies these into a config file, and most clients reject comments there.
+    it.each(["README.md", "docker/README.md", "skills/ntfy-me-setup/SKILL.md"])("%s has only JSON examples that parse", (path) => {
+        const text = read(path);
+        const examples = [
+            ...[...text.matchAll(/^```json\n(.*?)^```/gms)].map(([, example]) => example),
+            // Examples for people, with unquoted keys, aren't meant to be JSON.
+            ...[...text.matchAll(/<pre><code>(\{\s*".*?)<\/code><\/pre>/gs)].map(([, example]) => example),
+        ];
+
+        expect(examples).not.toEqual([]);
+        for (const example of examples) {
+            expect(() => JSON.parse(example), example).not.toThrow();
+        }
+    });
+
     it("publishes docker/README.md, which fits Docker Hub's 25,000-byte limit", () => {
         expect(read(".github/workflows/publish-docker.yml")).toMatch(
             /^ +readme-filepath: \.\/docker\/README\.md$/m

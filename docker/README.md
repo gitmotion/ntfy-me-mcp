@@ -22,45 +22,11 @@ On ntfy.sh, anyone who knows a topic name can read it and publish to it, so pick
 
 `-e NAME` without a value passes the variable through from the client's `env` block, which keeps your token out of the command line.
 
-### Claude Desktop, Claude Code (`.mcp.json`) and Cursor (`mcp.json`)
+### Claude Code (`.mcp.json`), VS Code and Copilot CLI (`~/.copilot/mcp-config.json`)
 
 ```json
 {
   "mcpServers": {
-    "ntfy-me-mcp": {
-      "command": "docker",
-      "args": [
-        "run", "-i", "--rm",
-        "-e", "NTFY_TOPIC",
-        "-e", "NTFY_URL",
-        "-e", "NTFY_TOKEN",
-        "gitmotion/ntfy-me-mcp:latest"
-      ],
-      "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
-        "NTFY_URL": "https://ntfy.sh",
-        "NTFY_TOKEN": ""
-      }
-    }
-  }
-}
-```
-
-### VS Code (`.vscode/mcp.json`)
-
-VS Code uses `servers` instead of `mcpServers`, and can prompt for the token and store it securely:
-
-```json
-{
-  "inputs": [
-    {
-      "type": "promptString",
-      "id": "ntfy_token",
-      "description": "ntfy access token (leave empty for public topics)",
-      "password": true
-    }
-  ],
-  "servers": {
     "ntfy-me-mcp": {
       "type": "stdio",
       "command": "docker",
@@ -71,15 +37,27 @@ VS Code uses `servers` instead of `mcpServers`, and can prompt for the token and
         "-e", "NTFY_TOKEN",
         "gitmotion/ntfy-me-mcp:latest"
       ],
+      "tools": ["*"],
       "env": {
         "NTFY_TOPIC": "your-ntfy-topic",
         "NTFY_URL": "https://ntfy.sh",
-        "NTFY_TOKEN": "${input:ntfy_token}"
+        "NTFY_TOKEN": "${NTFY_TOKEN:-}"
       }
     }
   }
 }
 ```
+
+For a protected topic, set your access token as the environment variable `NTFY_TOKEN` before you start the client. The config only refers to it.
+
+### Other clients
+
+The same block works in clients that use `mcpServers`. Leave out `tools`, and change the `NTFY_TOKEN` line:
+
+- **Grok Build (formerly Cursor)**, in `~/.cursor/mcp.json`: `"${env:MY_NTFY_AUTH}"`, with the token in `MY_NTFY_AUTH`.
+- **Claude Desktop**, in `claude_desktop_config.json`: it can't refer to a variable, so a token goes into that file. For a public topic, use `""`.
+
+Codex, OpenCode and VS Code's older `servers` format are in the [full documentation](https://github.com/gitmotion/ntfy-me-mcp#quickstart---mcp-server-configuration).
 
 To reach an ntfy server running on the same machine, use `http://host.docker.internal:<port>` as `NTFY_URL`: inside the container, `localhost` is the container itself. On Linux, also add `"--add-host=host.docker.internal:host-gateway"` to `args`, before the image name, and make sure ntfy isn't published on `127.0.0.1` only.
 

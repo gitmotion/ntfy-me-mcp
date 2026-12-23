@@ -275,7 +275,13 @@ describe("dotenv can't interfere with the MCP channel or the client's config", (
     });
 
     // Going on would send everything to public ntfy.sh.
-    it.each(["NTFY_URL=http://dotenv.invalid", "NTFY_URL=dotenv.invalid", "ntfy_url=https://dotenv.invalid"])("stops when only ./.env names another server: %s", async (file) => {
+    it.each([
+        "NTFY_URL=http://dotenv.invalid",
+        "NTFY_URL=dotenv.invalid",
+        "ntfy_url=https://dotenv.invalid",
+        "NTFY_URL=https://my-ntfy.sh",
+        "NTFY_URL=https://ntfy.sh.dotenv.invalid",
+    ])("stops when only ./.env names another server: %s", async (file) => {
         workDir = mkdtempSync(join(tmpdir(), "ntfy-me-server-"));
         writeFileSync(join(workDir, ".env"), `${file}\n`);
 
