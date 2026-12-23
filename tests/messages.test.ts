@@ -247,6 +247,9 @@ describe("fetchMessages", () => {
         '{"id":"","event":"message"}',
         '{"id":"1"}',
         '{"event":"message"}',
+        // Broken lines tell nothing, even if they start like ntfy's (#96).
+        '{"id":"abc",\n{"id":"def",\n',
+        '{"id":"abc","time":1,"event":"mess\n',
     ])(
         "fails on an answer that isn't from ntfy, instead of reporting an empty topic: %j (#69)",
         async (text) => {
@@ -314,7 +317,7 @@ describe("fetchMessages", () => {
         await expect(fetchMessages(options)).rejects.toThrow(/requires an access token\.$/);
     });
 
-    it("skips invalid JSON lines and keeps valid messages", async () => {
+    it("keeps valid messages, and says how many lines it couldn't read (#96)", async () => {
         mockFetch.mockResolvedValueOnce(
             createResponse({
                 text: [
@@ -361,10 +364,11 @@ describe("fetchMessages", () => {
                     },
                 ],
             },
+            incomplete: "1 line(s) of the answer couldn't be read, so messages may be missing. Updating ntfy-me-mcp may help.",
         });
     });
 
-    it("skips JSON lines that do not match the message schema", async () => {
+    it("says so when a message doesn't have the form it knows (#96)", async () => {
         mockFetch.mockResolvedValueOnce(
             createResponse({
                 text: [
@@ -415,6 +419,7 @@ describe("fetchMessages", () => {
                     },
                 ],
             },
+            incomplete: "1 line(s) of the answer couldn't be read, so messages may be missing. Updating ntfy-me-mcp may help.",
         });
     });
 

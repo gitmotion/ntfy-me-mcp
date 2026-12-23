@@ -35,21 +35,34 @@ async function isSinceRefused(response) {
     return sinceRefusedSchema.safeParse(parseLine(answer)).success;
 }
 const TIMED_OUT = 'Failed to fetch ntfy messages: no complete answer within 45 seconds. Try again, or use a shorter since.';
-/** Why the answer lacks messages, if it does (#76). ntfy sends the oldest message first. */
-function describeMissing(response, answer, lines) {
+/** Whether the answer ends in the middle of a line. ntfy ends every one with a line break. */
+const isCutOff = (answer, lines) => lines.length > 0 && lines.at(-1) === undefined && !answer.endsWith('\n');
+/**
+ * Why the answer lacks messages, if it does (#76). ntfy sends the oldest message first.
+ *
+ * @param lines The answer's lines, each undefined if it isn't JSON
+ * @param messages The message in each line, or undefined if it has none
+ */
+function describeMissing(response, answer, lines, messages) {
     const reasons = [];
     if (response.headers.get('x-messages-truncated') === '1') {
         reasons.push("ntfy sends only the newest 10 MB, and applies filters afterwards, so older messages are missing. They can't be fetched; a shorter since gives a complete list of that shorter time.");
     }
-    const stopped = lines.map((line) => stoppedPartwaySchema.safeParse(line).data).find((line) => line !== undefined);
+    const errors = lines.map((line) => stoppedPartwaySchema.safeParse(line).data);
+    const stopped = errors.find((error) => error !== undefined);
     if (stopped) {
         reasons.push(stopped.http === 429
             ? 'ntfy stopped partway because one of its limits was reached, so the newest messages are missing. Use a shorter since, or try again later.'
             : 'ntfy stopped partway because of an error, so the newest messages are missing. Try again.');
     }
-    else if (lines.length > 0 && lines.at(-1) === undefined && !answer.endsWith('\n')) {
-        // ntfy ends every line with a line break. A proxy can hide that its connection broke.
+    else if (isCutOff(answer, lines)) {
+        // A proxy can hide that its connection to ntfy broke.
         reasons.push('The answer broke off partway, so the newest messages are missing. Try again.');
+    }
+    const unread = messages.filter((message, index) => !message && !errors[index]).length - (isCutOff(answer, lines) ? 1 : 0);
+    if (unread > 0) {
+        logger.warn(`Skipping ${unread} line(s) of ntfy's answer: not in a form this version knows.`);
+        reasons.push(`${unread} line(s) of the answer couldn't be read, so messages may be missing. Updating ntfy-me-mcp may help.`);
     }
     return reasons.join(' ') || undefined;
 }
@@ -168,32 +181,19 @@ export async function fetchMessages(options) {
         const isFromNtfy = lines.length > 0
             ? lines.some((line) => ntfyEventSchema.safeParse(line).success) ||
                 // The start of the only message, cut off on the way.
-                (hasNtfyFormat && lines.at(-1) === undefined && rawResponse.startsWith('{"id":"'))
+                (hasNtfyFormat && isCutOff(rawResponse, lines) && rawResponse.startsWith('{"id":"'))
             : hasNtfyFormat;
         if (!isFromNtfy) {
             throw new Error('Failed to fetch ntfy messages: not an answer from ntfy.' + (describeRedirect(response) || NOT_NTFY_HINT));
         }
         // ntfy filters a list after cutting it, so an empty answer can be incomplete too.
-        const incomplete = describeMissing(response, rawResponse, lines);
+        const messages = lines.map((line) => messageDataSchema.safeParse(line).data);
+        const incomplete = describeMissing(response, rawResponse, lines, messages);
         if (lines.length === 0 && !incomplete)
             return null;
-        const messageData = lines
-            .map((parsedLine) => {
-            if (parsedLine === undefined) {
-                logger.warn('Skipping invalid JSON line returned by ntfy server.');
-                return null; // Skip invalid JSON lines
-            }
-            const parsedMessage = messageDataSchema.safeParse(parsedLine);
-            if (!parsedMessage.success) {
-                logger.warn('Skipping invalid message payload returned by ntfy server.');
-                return null;
-            }
-            return parsedMessage.data;
-        })
-            .filter((msg) => msg !== null); // Filter out invalid messages
         // Organize messages by topic
         const messageRecords = {};
-        messageData.forEach((data) => {
+        messages.filter((message) => message !== undefined).forEach((data) => {
             const topic = data.topic;
             if (!messageRecords[topic])
                 messageRecords[topic] = [];
