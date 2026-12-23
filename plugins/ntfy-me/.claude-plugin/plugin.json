@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "ntfy-me",
+  "description": "Notifications from Claude on your phone, through ntfy: the ntfy-me-mcp server, and a skill for when to send one and what to put in it.",
+  "author": {
+    "name": "gitmotion",
+    "url": "https://github.com/gitmotion"
+  },
+  "homepage": "https://github.com/gitmotion/ntfy-me-mcp#readme",
+  "repository": "https://github.com/gitmotion/ntfy-me-mcp",
+  "license": "GPL-3.0",
+  "keywords": ["ntfy", "notifications", "push", "mcp"],
+  "userConfig": {
+    "topic": {
+      "type": "string",
+      "title": "Topic",
+      "description": "The ntfy topic to send to and read from: letters, numbers, _ and -, up to 64 characters. On ntfy.sh, anyone who knows it can read it, so choose one that is hard to guess.",
+      "required": true
+    },
+    "url": {
+      "type": "string",
+      "title": "ntfy server",
+      "description": "The address of your own ntfy server, or https://ntfy.sh for the public one.",
+      "default": "https://ntfy.sh"
+    },
+    "token": {
+      "type": "string",
+      "title": "Access token",
+      "description": "Only for a protected topic. Leave it empty for a public one.",
+      "sensitive": true
+    }
+  },
+  "mcpServers": {
+    "ntfy-me-mcp": {
+      "command": "npx",
+      "args": ["-y", "ntfy-me-mcp"],
+      "env": {
+        "NTFY_TOPIC": "${user_config.topic}",
+        "NTFY_URL": "${user_config.url}",
+        "NTFY_TOKEN": "${user_config.token}"
+      }
+    }
+  }
+}

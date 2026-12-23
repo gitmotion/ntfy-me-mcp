@@ -43,6 +43,7 @@
   "scripts": {
     "build": "tsc && chmod +x build/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "bundle": "node mcpb/build.mjs",
     "start": "node build/index.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
