@@ -28,7 +28,7 @@
 | Grok Build (formerly Cursor) | Confirm the install, then replace `<your-topic>` with your topic in `~/.cursor/mcp.json`. |
 | Claude Desktop | Open the downloaded file. Claude Desktop asks for your topic, server and token, and you don't need Node.js. |
 | Claude Code | Run `/plugin install ntfy-me --marketplace gitmotion/ntfy-me-mcp` in Claude Code 2.1.275 or newer. It asks for your topic, server and token, and includes the [`ntfy-me` skill](#agent-skills). If you added this server before, first run `claude mcp remove ntfy-me-mcp` in a terminal. Otherwise Claude Code keeps using that entry and ignores what you fill in here. |
-| Codex | Run `codex mcp add ntfy-me-mcp --env NTFY_TOPIC=your-ntfy-topic -- npx -y ntfy-me-mcp` with your topic. |
+| Codex | Run `codex mcp add ntfy-me-mcp --env "NTFY_TOPIC=<your-topic>" -- npx -y ntfy-me-mcp`, with your topic in place of `<your-topic>`. |
 
 Until `<your-topic>` is replaced, the server doesn't start, so nothing goes to someone else's topic. To get the notifications, [subscribe to the topic](#setting-up-the-notification-receiver) in the ntfy app. For a protected topic in VS Code, Grok Build or Codex, see [Keeping your token out of config files](#keeping-your-token-out-of-config-files). For any other client, or to set it up by hand, see the [configuration examples](#configuration-examples).
 

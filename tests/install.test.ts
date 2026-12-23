@@ -69,7 +69,10 @@ describe("one-click installs (#81)", () => {
 
     it("the placeholder isn't a valid topic, so the server doesn't start until it is replaced", () => {
         expect(() => validateNtfyTopic("<your-topic>")).toThrow();
-        expect(readme).toContain("Until `<your-topic>` is replaced, the server doesn't start");
+        const [, quickInstall] = readme.match(/^## Quick install\n([\s\S]*?)^## /m) ?? [];
+        expect(quickInstall).toContain("Until `<your-topic>` is replaced, the server doesn't start");
+        // A placeholder that is a valid topic would send notifications to whoever reads it.
+        expect([...quickInstall.matchAll(/NTFY_TOPIC=([^"`\s]+)/g)].map(([, topic]) => topic)).toEqual(["<your-topic>"]);
     });
 
     it("the Claude Desktop button downloads the file that the release workflow attaches", () => {
