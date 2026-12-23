@@ -52,7 +52,7 @@ A docs-only change should leave `build/` untouched. `git status` after `npm run 
 | `tests/skills.test.ts` | The Agent Skills in `skills/`: spec rules, and every example call parsed with the tools' real schemas |
 | `tests/install.test.ts` | The README's install buttons, the Claude Code plugin and the Claude Desktop manifest: right server, a topic to fill in, no token in a link |
 | `tests/docs.test.ts` | Every env var the server reads is documented in `README.md`, `docker/README.md` and `.env.example` |
-| `tests/workflows.test.ts` | Every GitHub action is pinned to a commit with its version, and the Docker image gets the release's version |
+| `tests/workflows.test.ts` | Every GitHub action is pinned to a commit with its version, the Docker image gets the release's version, nothing cancels a release, and a prerelease never becomes `latest` |
 | `tests/e2e/*.e2e.test.ts` | **End to end** (`npm run test:e2e`, needs Docker and a build): the built server over MCP stdio against real ntfy servers, checked through ntfy's own API. Publishing, non-ASCII, markdown/actions, fetch filters, auth, destination control |
 
 If you change a tool parameter, a setting, a default or an error message, update the documents listed under *Docs that must move with the code* in [AGENTS.md](AGENTS.md), the Agent Skills in `skills/` included: they teach users' agents how to call the tools.
@@ -77,6 +77,14 @@ Releases are cut by the maintainer. Publishing a GitHub release tagged `vX.Y.Z` 
 - `publish-npm.yml`: waits for `build-and-test`, syncs `package.json` to the tag version, builds, and runs `npm publish --provenance`.
 - `publish-mcpb.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `ntfy-me-mcp.mcpb` (`npm run bundle`) and attaches it to the release. The README's Claude Desktop button downloads it from the latest release. If a release has no bundle, run the workflow manually with the release's tag.
 - `publish-docker.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z`, `latest` and `sha-<commit>` to Docker Hub and GHCR, and updates the Docker Hub page from `docker/README.md`. If only that last step fails, the run stays green with a warning. To retry it, or to test a new `DOCKERHUB_TOKEN`, run the workflow manually from the branch whose `docker/README.md` should go live: a manual run pushes no image, and fails if the page can't be updated. On ordinary pushes and PRs it only builds, as a check.
+
+A prerelease never replaces what people get by default. That is a version with a suffix, such as `v1.7.0-rc.1`, or a release marked *Set as a pre-release* on GitHub:
+
+- npm publishes it under the tag `next`: `npx ntfy-me-mcp@next`.
+- Its Docker images get no `latest` tag, and the Docker Hub page stays as it is.
+- `publish-mcpb.yml` marks a version with a suffix as a prerelease on GitHub. Without the mark, GitHub shows it as the latest release, and the README's Claude Desktop button would download it.
+
+When it's ready for everyone, publish a normal release, such as `v1.7.0`.
 
 Contributors don't need to bump the version in their PRs.
 

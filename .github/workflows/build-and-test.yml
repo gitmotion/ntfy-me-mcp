@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
+# With the event in the group, the push of a release's own tag can't cancel that release (#90).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
