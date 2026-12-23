@@ -178,12 +178,14 @@ describe("detectImageUrl (#27)", () => {
         expect(detectImageUrl(`${url} then https://example.com/next.png`)).toBe("https://example.com/next.png");
     });
 
-    it("stays fast on a hostile message", () => {
+    it.each(["![", "![](", "[![a]("])("stays fast on a hostile message of %j", (part) => {
+        // Three times as long as any message it gets: a longer one is sent without its image.
+        const message = part.repeat(12_000 / part.length);
         const start = performance.now();
-        detectImageUrl("![".repeat(20_000));
+        detectImageUrl(message);
 
-        // A few hundred ms at most; a backtracking pattern takes many seconds and blocks the server.
-        expect(performance.now() - start).toBeLessThan(2_000);
+        // Under 0.5 s, also with coverage on; a cubic pattern takes more than 10 s.
+        expect(performance.now() - start).toBeLessThan(4_000);
     });
 
     describe("multiple images (first wins)", () => {

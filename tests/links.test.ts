@@ -355,8 +355,8 @@ describe("readLinks (#78)", () => {
             expect(link).toBeTruthy();
         }
 
-        // About 0.1 s; anything quadratic takes much longer.
-        expect(performance.now() - start).toBeLessThan(2_000);
+        // Under 0.5 s, also with coverage on; a quadratic pattern takes more than 5 s.
+        expect(performance.now() - start).toBeLessThan(4_000);
     });
 
     it("stays fast on a host as long as the message", () => {

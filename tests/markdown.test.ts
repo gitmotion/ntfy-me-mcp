@@ -102,8 +102,18 @@ describe("detectMarkdown on a long or hostile message (#70)", () => {
         const start = performance.now();
         detectMarkdown(part.repeat(400_000));
 
-        // Under 0.3 s on a desktop, 0.6 s on a slow CI machine, however long the message is.
-        // Reading all of it, or with a cubic pattern, takes more than 5 s.
+        // Under 0.3 s on a desktop, 0.7 s on a slow CI machine, however long the message is.
+        // Reading all of it takes 4 s for "![", and with coverage on more than 5 s for every
+        // part with a bracket.
+        expect(performance.now() - start).toBeLessThan(2_000);
+    });
+
+    // On its own, because in the first 4,096 characters even a cubic pattern takes only a second.
+    it.each(["![", "[", "[](", "[a](", "![a](", "*a ", "|a ", "`a "])("has no slow pattern for repeated %j", (part) => {
+        const start = performance.now();
+        hasCommonMarkdownPatterns(part.repeat(3_000));
+
+        // Milliseconds; a cubic pattern takes 10 s or more.
         expect(performance.now() - start).toBeLessThan(2_000);
     });
 
