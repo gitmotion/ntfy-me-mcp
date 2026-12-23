@@ -87,7 +87,7 @@ Read the error, and don't retry in a loop.
 
 - **Authentication failed**: `NTFY_TOKEN` is missing, wrong, or has no access to this topic. Tell the user, and don't ask them to paste a token in the chat. If you passed a `url`, the configured token isn't sent there.
 - **Not confirmed**: do what the error says. If the connection broke or no answer came in time, it may have been delivered: look for it with `ntfy_me_fetch`, with the same `profile` and `topic`, before you send it again. Otherwise the server address is wrong or redirects: tell the user, because sending again won't help.
+- **Status code 502, 503, 504, 520 or 524**: the same. A proxy in front of ntfy may have lost the answer, so look for the notification before you send it again.
 - **Not an answer from ntfy** (`ntfy_me_fetch`): the same problem with the server address. It doesn't mean there are no messages.
 - **The error mentions the email**: send it again with `email` set to `false`, and tell the user the email didn't go out.
 - **Could not connect**: the server is unreachable. Try once more later, then tell the user in the chat.
-- **The request to the server failed after connecting**: it may have been delivered. Don't send it twice.

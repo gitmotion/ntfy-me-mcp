@@ -310,6 +310,14 @@ describe("createToolHandlers", () => {
             expect(await errorFor("https://ntfy.sh/other")).toMatch(/set the NTFY_TOKEN environment variable\.$/);
         });
 
+        it.each([502, 503, 504, 520, 524])("warns against sending again when a proxy may have lost ntfy's answer: %i (#103)", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: ${status}. ntfy didn't confirm it, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.`
+            );
+        });
+
         it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
             mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
 

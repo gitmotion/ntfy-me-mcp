@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect as openSocket, createServer as createTcpServer, type AddressInfo } from "node:net";
 import { afterEach, describe, expect, inject, it } from "vitest";
 import { callTool, connect, type McpSession, pollTopic, uniqueTopic } from "./helpers.js";
 
@@ -265,5 +265,38 @@ describe("ntfy_me against a real ntfy server", () => {
         );
         expect(JSON.stringify(result)).not.toMatch(/\bat \S+ \(|node:internal/);
         expect(session.stderr()).toContain("ECONNREFUSED");
+    });
+
+    it("warns when the connection breaks before ntfy's answer, and ntfy_me_fetch then finds the message (#103)", async () => {
+        // Passes everything on to ntfy, but closes the connection when ntfy answers a POST.
+        const { hostname, port } = new URL(ntfyUrl);
+        const relay = createTcpServer((client) => {
+            const upstream = openSocket(Number(port), hostname);
+            let isPost = false;
+            client.once("data", (chunk) => (isPost = chunk.toString().startsWith("POST")));
+            client.pipe(upstream);
+            upstream.on("data", (chunk) => (isPost ? client.destroy() : client.write(chunk)));
+            client.on("error", () => undefined).on("close", () => upstream.destroy());
+            upstream.on("error", () => undefined).on("close", () => client.destroy());
+        });
+        await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+
+        try {
+            session = await connect({
+                NTFY_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}`,
+                NTFY_TOPIC: uniqueTopic("e2e_broken"),
+            });
+            const sent = await callTool(session, "ntfy_me", { title: "T", message: "Sent once" });
+            const found = await callTool(session, "ntfy_me_fetch", {});
+
+            expect(sent.isError).toBe(true);
+            expect(sent.content[0].text).toMatch(
+                /^Failed to send ntfy notification: not confirmed\. The connection broke before ntfy answered \((UND_ERR_SOCKET|ECONNRESET)\), so it may or may not have been delivered\. Check with ntfy_me_fetch before sending it again\.$/
+            );
+            expect(found.structuredContent).toMatchObject({ success: true, messageCount: 1 });
+            expect(found.content[1].text).toContain("Sent once");
+        } finally {
+            relay.close();
+        }
     });
 });
