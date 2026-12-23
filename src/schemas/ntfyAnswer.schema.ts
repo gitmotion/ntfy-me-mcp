@@ -27,7 +27,6 @@ export const NTFY_MESSAGE_ID_PATTERN = /^[A-Za-z0-9]{12}$/;
 export const stoppedPartwaySchema = z.object({
     code: z.number(),
     http: z.number(),
-    error: z.string(),
 });
 
 /** ntfy's error for a `since` it doesn't understand (#71). A 400 alone has many causes. */
