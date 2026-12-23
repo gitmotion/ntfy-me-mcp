@@ -50,6 +50,7 @@ A docs-only change should leave `build/` untouched. `git status` after `npm run 
 | `tests/stdout.test.ts` | Spawns `build/index.js` (run `npm run build` first): stdout hygiene, the unresolved `${input:…}` token exit, `./.env` loading, and dotenv option pinning |
 | `tests/serverToolList.test.ts` | Spawns `build/index.js`: env → tool-schema wiring (topic/url overrides, `NTFY_TOPICS_ALLOWLIST`) |
 | `tests/skills.test.ts` | The Agent Skills in `skills/`: spec rules, and every example call parsed with the tools' real schemas |
+| `tests/install.test.ts` | The README's install buttons, the Claude Code plugin and the Claude Desktop manifest: right server, a topic to fill in, no token in a link |
 | `tests/docs.test.ts` | Every env var the server reads is documented in `README.md`, `docker/README.md` and `.env.example` |
 | `tests/workflows.test.ts` | Every GitHub action is pinned to a commit with its version, and the Docker image gets the release's version |
 | `tests/e2e/*.e2e.test.ts` | **End to end** (`npm run test:e2e`, needs Docker and a build): the built server over MCP stdio against real ntfy servers, checked through ntfy's own API. Publishing, non-ASCII, markdown/actions, fetch filters, auth, destination control |
@@ -74,6 +75,7 @@ CI (`.github/workflows/build-and-test.yml`) runs on every push and pull request:
 Releases are cut by the maintainer. Publishing a GitHub release tagged `vX.Y.Z` triggers:
 
 - `publish-npm.yml`: waits for `build-and-test`, syncs `package.json` to the tag version, builds, and runs `npm publish --provenance`.
+- `publish-mcpb.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `ntfy-me-mcp.mcpb` (`npm run bundle`) and attaches it to the release. The README's Claude Desktop button downloads it from the latest release.
 - `publish-docker.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z`, `latest` and `sha-<commit>` to Docker Hub and GHCR, and updates the Docker Hub page from `docker/README.md`. If only that last step fails, the run stays green with a warning. To retry it, or to test a new `DOCKERHUB_TOKEN`, run the workflow manually from the branch whose `docker/README.md` should go live: a manual run pushes no image, and fails if the page can't be updated. On ordinary pushes and PRs it only builds, as a check.
 
 Contributors don't need to bump the version in their PRs.
@@ -103,6 +105,11 @@ Contributors don't need to bump the version in their PRs.
       <td><code>npm run typecheck</code></td>
       <td><code>tsc --noEmit &amp;&amp; tsc -p tsconfig.test.json</code></td>
       <td>Type-checks <code>src/</code> and the tests without emitting output. Use this for fast manual type-checking without triggering a full build.</td>
+    </tr>
+    <tr>
+      <td><code>npm run bundle</code></td>
+      <td><code>node mcpb/build.mjs</code></td>
+      <td>Builds <code>ntfy-me-mcp.mcpb</code>, the one-click install for Claude Desktop, from <code>build/</code>. Needs the <code>zip</code> command and <code>npm run build</code> first.</td>
     </tr>
     <tr>
       <td><code>npm start</code></td>

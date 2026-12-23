@@ -12,6 +12,26 @@
 
 > A streamlined Model Context Protocol (MCP) server for sending and fetching notifications via the ntfy service (public or self-hosted, with token support) 📲
 
+## Quick install
+
+[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0078D4?style=for-the-badge&logo=githubcopilot&logoColor=white)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ntfy-me-mcp%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522ntfy-me-mcp%2522%255D%252C%2522env%2522%253A%257B%2522NTFY_TOPIC%2522%253A%2522%253Cyour-topic%253E%2522%252C%2522NTFY_URL%2522%253A%2522https%253A%252F%252Fntfy.sh%2522%257D%257D)
+[![Install in Grok Build (formerly Cursor)](https://img.shields.io/badge/Install_in-Grok_Build_%28Cursor%29-000000?style=for-the-badge&logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=ntfy-me-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm50ZnktbWUtbWNwIl0sImVudiI6eyJOVEZZX1RPUElDIjoiPHlvdXItdG9waWM%2BIiwiTlRGWV9VUkwiOiJodHRwczovL250Znkuc2gifX0%3D)
+[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://github.com/gitmotion/ntfy-me-mcp/releases/latest/download/ntfy-me-mcp.mcpb)
+[![Install in Claude Code](https://img.shields.io/badge/Install_in-Claude_Code-D97757?style=for-the-badge&logo=claudecode&logoColor=white)](#after-you-click)
+[![Install in Codex](https://img.shields.io/badge/Install_in-Codex-000000?style=for-the-badge)](#after-you-click)
+
+### After you click
+
+| Button | What to do |
+| --- | --- |
+| VS Code (GitHub Copilot) | Choose **Install** on the page that opens. Then run the command **MCP: Open User Configuration**, pick `mcp.json`, and replace `<your-topic>` with your topic. If VS Code offers to migrate the server, accept: that moves it to the file Copilot reads. |
+| Grok Build (formerly Cursor) | Confirm the install, then replace `<your-topic>` with your topic in `~/.cursor/mcp.json`. |
+| Claude Desktop | Open the downloaded file. Claude Desktop asks for your topic, server and token, and you don't need Node.js. |
+| Claude Code | Run `/plugin install ntfy-me --marketplace gitmotion/ntfy-me-mcp` in Claude Code 2.1.275 or newer. It asks for your topic, server and token, and includes the [`ntfy-me` skill](#agent-skills). If you added this server before, first run `claude mcp remove ntfy-me-mcp` in a terminal. Otherwise Claude Code keeps using that entry and ignores what you fill in here. |
+| Codex | Run `codex mcp add ntfy-me-mcp --env NTFY_TOPIC=your-ntfy-topic -- npx -y ntfy-me-mcp` with your topic. |
+
+Until `<your-topic>` is replaced, the server doesn't start, so nothing goes to someone else's topic. To get the notifications, [subscribe to the topic](#setting-up-the-notification-receiver) in the ntfy app. For a protected topic in VS Code, Grok Build or Codex, see [Keeping your token out of config files](#keeping-your-token-out-of-config-files). For any other client, or to set it up by hand, see the [configuration examples](#configuration-examples).
+
 ## Overview
 
 ntfy-me-mcp provides AI assistants with the ability to send real-time notifications to your devices through the [ntfy.sh](https://ntfy.sh) service (either public or selfhosted with token support). Get notified when your AI completes tasks, encounters errors, or reaches important milestones - all without constant monitoring.
@@ -62,7 +82,7 @@ The server includes intelligent features like automatic URL detection for creati
 </table>
 
 ## Features
-- 🚀 **Quick Setup**: Run with npx or docker!
+- 🚀 **Quick Setup**: [Install buttons](#quick-install) for VS Code, Grok Build, Claude and Codex, or run it with npx or Docker
 - 🔔 **Real-time Notifications**: Get updates on your phone/desktop when tasks complete
 - 🎨 **Rich Notifications**: Support for topic, title, priorities, emoji tags, and detailed messages
 - 🔍 **Notification Fetching**: Fetch and filter cached messages from your ntfy topics
@@ -85,6 +105,12 @@ The server includes intelligent features like automatic URL detection for creati
     </tr>
   </thead>
   <tbody>
+    <tr>
+      <td><a href="#quick-install">Quick install</a></td>
+      <td>
+        <a href="#after-you-click">After You Click</a>
+      </td>
+    </tr>
     <tr>
       <td><a href="#quickstart---mcp-server-configuration">Quickstart - MCP Server Configuration</a></td>
       <td>
@@ -465,6 +491,7 @@ Set the token as an environment variable before you start the client, and only r
 | Client | In the config |
 | --- | --- |
 | Claude Code, VS Code (GitHub Copilot), Copilot CLI | `"NTFY_TOKEN": "${NTFY_TOKEN:-}"` |
+| VS Code's own `mcp.json`, where its install button puts the server | `"NTFY_TOKEN": "${env:NTFY_TOKEN}"` |
 | Grok Build (formerly Cursor) | `"NTFY_TOKEN": "${env:MY_NTFY_AUTH}"`, with the token in `MY_NTFY_AUTH` |
 | OpenCode | `"NTFY_TOKEN": "{env:NTFY_TOKEN}"` |
 | Codex | `env_vars = ["NTFY_TOKEN"]`, directly below `[mcp_servers.ntfy-me-mcp]` |
@@ -841,7 +868,7 @@ Both tools return human-readable `content` for the model and a machine-readable 
 
 ## Agent Skills
 
-The tools tell an agent how to send a notification. These optional [Agent Skills](https://agentskills.io) teach it when to send one and what to put in it. They work in Claude Code, Codex, GitHub Copilot, Cursor and other agents that support skills. The agent loads one only when it needs it.
+The tools tell an agent how to send a notification. These optional [Agent Skills](https://agentskills.io) teach it when to send one and what to put in it. They work in Claude Code, Codex, GitHub Copilot, Cursor and other agents that support skills. The agent loads one only when it needs it. The [Claude Code plugin](#quick-install) already includes `ntfy-me`.
 
 | Skill | What it teaches |
 | --- | --- |

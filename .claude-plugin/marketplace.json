@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "ntfy-me-mcp",
+  "description": "ntfy notifications for AI agents",
+  "owner": {
+    "name": "gitmotion",
+    "url": "https://github.com/gitmotion"
+  },
+  "plugins": [
+    {
+      "name": "ntfy-me",
+      "source": "./plugins/ntfy-me",
+      "description": "Notifications from Claude on your phone, through ntfy"
+    }
+  ]
+}

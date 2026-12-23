@@ -62,6 +62,9 @@ src/
     headers.ts             encodeHeaderValue(): RFC 2047-encodes non-ASCII header values (ntfy decodes them)
     logger.ts              Logger singleton (every level writes to stderr) + describeError() for log lines
 skills/                    Agent Skills for users of the server, one <name>/SKILL.md each (published with the npm package)
+.claude-plugin/            marketplace.json: makes this repo a Claude Code plugin marketplace
+plugins/ntfy-me/           the Claude Code plugin: the published server, its settings, and a copy of skills/ntfy-me
+mcpb/                      the Claude Desktop bundle: manifest.json and build.mjs (`npm run bundle`)
 tests/                     Vitest suites, one per source concern (see Testing)
 build/                     compiled output; COMMITTED to git (see below)
 ```
@@ -115,6 +118,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities. `links.test.ts` reads everyday links in everyday surroundings: add a row there for a link that is read wrong
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
+  - `tests/install.test.ts`: the README's install buttons, the Claude Code plugin and the Claude Desktop manifest agree with the server; no link contains a token
   - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
   - `tests/workflows.test.ts`: every action is pinned to a commit with its version, and the image gets the release's version
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)
@@ -127,6 +131,8 @@ The compiled `build/` directory is checked in. When you change anything under `s
 When you change a tool parameter, a default, an env var or an error message, update:
 - `README.md`: the *Message Parameters* / *Fetch Parameters* tables, *Tool output*, *Environment Variables*
 - `skills/`: `ntfy-me` explains every `ntfy_me` parameter, and `ntfy-me-setup` the client configs (`tests/skills.test.ts` checks the parameters, priorities, env vars, client configs, every example call and the safety rules)
+- `plugins/ntfy-me/skills/ntfy-me/SKILL.md`: a copy of `skills/ntfy-me/SKILL.md`; copy it again when you change that one
+- the install buttons in `README.md`, `plugins/ntfy-me/.claude-plugin/plugin.json` and `mcpb/manifest.json`: only the settings someone needs to start (topic, server, token). An optional setting in the manifest needs a `default`, or Claude Desktop passes its placeholder text
 - `docker/README.md`: the Docker Hub page (env vars and a short tool summary; Docker Hub cuts it off at 25,000 bytes)
 - `.env.example` for env vars
 - `smithery.yaml` if startup configuration changes
@@ -149,4 +155,4 @@ When you review a change (including as Copilot code review), check:
 - Fill in `.github/PULL_REQUEST_TEMPLATE.md`.
 - Keep PRs focused, one issue per PR where practical.
 - When a PR is merged into `dev`, label the issue it fixes `ready for release`. The issue stays open until `dev` reaches `main`.
-- Releases are cut by the maintainer: publishing a GitHub release `vX.Y.Z` triggers `publish-npm.yml`, which syncs `package.json` to the tag and publishes with provenance, and `publish-docker.yml`, which syncs it the same way, builds multi-arch images and pushes to Docker Hub and GHCR. Don't bump the version or tag releases in a feature PR unless asked.
+- Releases are cut by the maintainer: publishing a GitHub release `vX.Y.Z` triggers `publish-npm.yml`, which syncs `package.json` to the tag and publishes with provenance, `publish-mcpb.yml`, which attaches the Claude Desktop bundle to the release, and `publish-docker.yml`, which syncs it the same way, builds multi-arch images and pushes to Docker Hub and GHCR. Don't bump the version or tag releases in a feature PR unless asked.

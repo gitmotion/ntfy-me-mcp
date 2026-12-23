@@ -1,0 +1,83 @@
+name: Publish Claude Desktop bundle
+
+on:
+  release:
+    types:
+      - published
+
+env:
+  CHECK_NAME: build-and-test
+  WAIT_INTERVAL: 10
+  NODE_VERSION: 24
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  wait-for-tests:
+    name: Wait for tests
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      contents: read
+    steps:
+      - name: Wait for build-and-test check
+        uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
+        with:
+          ref: ${{ github.sha }}
+          check-name: ${{ env.CHECK_NAME }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-interval: ${{ env.WAIT_INTERVAL }}
+
+  build-and-attach:
+    name: Build the bundle and attach it to the release
+    runs-on: ubuntu-latest
+    needs: wait-for-tests
+    timeout-minutes: 15
+    permissions:
+      # To attach the file. Only the last step gets the token.
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The bundle and the server in it report the version in package.json.
+      - name: Sync package version to release tag
+        run: |
+          version="${TAG#v}"
+
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Release tag must be a semver tag like v1.2.3 or 1.2.3. Received: $TAG" >&2
+            exit 1
+          fi
+
+          npm version "$version" --no-git-tag-version --allow-same-version
+
+      - name: Build
+        run: npm run build
+
+      - name: Build the bundle
+        run: npm run bundle
+
+      # The README's Claude Desktop button downloads this file from the latest release.
+      - name: Attach the bundle to the release
+        run: gh release upload "$TAG" ntfy-me-mcp.mcpb --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
