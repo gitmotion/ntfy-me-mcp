@@ -1,0 +1,79 @@
+{
+  "no topic": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there."
+    ]
+  },
+  "invalid topic": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: Invalid NTFY_TOPIC: topic may only contain letters, numbers, underscores, and hyphens."
+    ]
+  },
+  "invalid url": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: Invalid NTFY_URL: not a valid URL. Only http:// and https:// URLs are supported."
+    ]
+  },
+  "unsupported scheme": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: Invalid NTFY_URL: unsupported scheme. Only http:// and https:// URLs are supported."
+    ]
+  },
+  "unresolved input": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: NTFY_TOKEN is an unresolved ${input:…} reference: the server received the placeholder itself (from your MCP client config or ./.env) instead of your token. Set NTFY_TOKEN to the token itself (or to a reference your client resolves, such as an environment variable), or remove it for public topics. Exiting."
+    ]
+  },
+  "unresolved placeholder": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: NTFY_TOKEN contains an unresolved ${…} placeholder: your MCP client (or ./.env) passed the placeholder text instead of substituting it, and ntfy servers with auth enabled (such as ntfy.sh) reject it on every request. Set NTFY_TOKEN to the token itself (or to a reference your client resolves), or remove it for public topics. Exiting."
+    ]
+  },
+  "invalid allowlist entry": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: Invalid NTFY_TOPICS_ALLOWLIST entry 2: topic may only contain letters, numbers, underscores, and hyphens. Exiting."
+    ]
+  },
+  "allowlist without topics": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: Invalid NTFY_TOPICS_ALLOWLIST: no topics listed. Exiting."
+    ]
+  },
+  "invalid email": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: Invalid NTFY_EMAIL: set one plain email address (user@example.com), or \"yes\" for your ntfy account's verified address. Exiting."
+    ]
+  },
+  "email by default without an address": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL, the address to email. Exiting."
+    ]
+  },
+  "email to the account without a token": {
+    "exitCode": 1,
+    "stdout": "",
+    "error": [
+      "[NTFYME-LOG-ERROR]: NTFY_EMAIL=yes needs NTFY_TOKEN: it means the address of the ntfy account the token belongs to. Exiting."
+    ]
+  }
+}
