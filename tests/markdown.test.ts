@@ -100,10 +100,11 @@ describe('containsMarkdown', () => {
 describe("detectMarkdown on a long or hostile message (#70)", () => {
     it.each(["![", "[", "[](", "[a](", "![a](", "*a ", "|a ", "`a "])("doesn't block the server on repeated %j", (part) => {
         const start = performance.now();
-        detectMarkdown(part.repeat(80_000));
+        detectMarkdown(part.repeat(400_000));
 
-        // Milliseconds; reading all of it, or with a cubic pattern, takes seconds.
-        expect(performance.now() - start).toBeLessThan(500);
+        // Under 0.3 s on a desktop, 0.6 s on a slow CI machine, however long the message is.
+        // Reading all of it, or with a cubic pattern, takes more than 5 s.
+        expect(performance.now() - start).toBeLessThan(2_000);
     });
 
     it("reads exactly as far as ntfy shows a message as text", () => {
