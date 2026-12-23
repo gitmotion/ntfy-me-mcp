@@ -115,6 +115,7 @@ When the user already has a working entry and wants to reach another ntfy server
 - `main` is the default: every message that names no profile goes there. If others can read it, make another one the default with `NTFY_DEFAULT_PROFILE`.
 - The Claude Code plugin and the Claude Desktop button only hold one destination. To use profiles, remove them and add the server by hand as above.
 - Each token is a reference to a variable of its own, written as shown for that client above.
+- Profiles share no settings. If the user turned automatic images off with `NTFY_AUTO_ATTACH=false`, set `NTFY_PROFILE_WORK_AUTO_ATTACH` to `false` too.
 - `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles. List the topics the user needs in `NTFY_PROFILE_WORK_TOPICS_ALLOWLIST`, or in `NTFY_TOPICS_ALLOWLIST` for `main`.
 
 Everything else about profiles is in the [README](https://github.com/gitmotion/ntfy-me-mcp#profiles-several-places-to-send-to).

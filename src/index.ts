@@ -197,10 +197,10 @@ function registerDestination(server: McpServer, destination: Destination) {
 /** The tools when the agent chooses between profiles (#43). */
 function registerProfiles(server: McpServer, setup: Profiles) {
   setup.warnings.forEach((warning) => logger.warn(warning));
-  setup.profiles.forEach(({ name, url, token, email, allowedTopics }, index) => {
+  setup.profiles.forEach(({ name, url, token, email, allowedTopics, autoAttach }, index) => {
     logger.info(
       `Profile ${name}${index === 0 ? " (default)" : ""}: ${url}, ${allowedTopics.length > 1 ? `${allowedTopics.length} topics` : "one topic"}, ` +
-      `${token ? "with" : "without"} a token, ${email ? "with" : "without"} an email address.`
+      `${token ? "with" : "without"} a token, ${email ? "with" : "without"} an email address${autoAttach ? "" : ", automatic images off"}.`
     );
   });
 

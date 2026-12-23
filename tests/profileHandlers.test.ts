@@ -93,8 +93,6 @@ describe("ntfy_me with profiles (#43)", () => {
 
     it.each([
         ["an unknown profile", { profile: "wrok" }, /^Invalid profile: use one of main, shared, work\./],
-        ["a token without a profile", { accessToken: "tk_call" }, /^Invalid access token: with several profiles, name the one it is for in profile\./],
-        ["a token with a blank profile", { accessToken: "tk_call", profile: " " }, /^Invalid access token:/],
         ["a topic for a profile that has one fixed topic", { topic: "somewhere" }, /^Invalid topic: the profile main has one fixed topic, so leave topic out\./],
         ["a topic of another profile, with the profile's own ones", { profile: "shared", topic: "deploys" }, /^Invalid topic: the profile shared has the topics family, kitchen\. This topic belongs to the profile work\./],
         ["a topic of another profile, for one with a fixed topic", { topic: "deploys" }, /^Invalid topic: the profile main has one fixed topic, so leave topic out\. This topic belongs to the profile work\./],
@@ -108,6 +106,24 @@ describe("ntfy_me with profiles (#43)", () => {
         expect(text(result)).toContain("Nothing was sent.");
         expect(text(result)).toContain(NOT_ANOTHER);
         expect(text(result)).not.toMatch(/alerts|tk_call|wrok|somewhere/);
+    });
+
+    it.each([{ accessToken: "tk_call" }, { accessToken: "tk_call", profile: " " }])("asks which profile the token in %j is for", async (input) => {
+        const result = await send(input);
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        // Without the usual advice against another profile, because one has to be named.
+        expect(text(result)).toBe("Invalid access token: with several profiles, name the one it is for in profile. Nothing was sent.");
+        expect(result).toMatchObject({ isError: true, structuredContent: { success: false, error: text(result) } });
+    });
+
+    it("says where to look for a message that may have arrived", async () => {
+        const broken = new ReadableStream({ start: (controller) => controller.error(new TypeError("terminated")) });
+        fetchMock.mockImplementation(async () => new Response(broken));
+
+        expect(text(await send({ profile: "work", topic: "deploys" }))).toContain(
+            "Check with ntfy_me_fetch and the same profile and topic before sending it again."
+        );
     });
 
     it("doesn't confirm the topic of a profile that has only one", async () => {
@@ -238,11 +254,12 @@ describe("ntfy_me_fetch with profiles (#43)", () => {
     });
 
     it("refuses what ntfy_me refuses, in its own words", async () => {
-        for (const input of [{ topic: "deploys" }, { accessToken: "tk_call" }, { profile: "nope" }]) {
+        for (const input of [{ topic: "deploys" }, { profile: "nope" }]) {
             const message = text(await read(input));
 
             expect(message).toMatch(/Nothing was fetched\. Don't use another profile instead unless the user asks\.$/);
         }
+        expect(text(await read({ accessToken: "tk_call" }))).toMatch(/name the one it is for in profile\. Nothing was fetched\.$/);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 

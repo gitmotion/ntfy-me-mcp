@@ -4,6 +4,7 @@ startCommand:
   type: stdio
   configSchema:
     # JSON Schema defining the configuration options for the MCP.
+    # For one destination: the form has no fields for profiles (NTFY_PROFILE_<NAME>_URL and so on).
     type: object
     required:
       - topic
