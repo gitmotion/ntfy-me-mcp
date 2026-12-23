@@ -24,7 +24,7 @@ const APOSTROPHE_IN_LINK = /^(?!\p{Ll}{1,5}(?!['\w\p{L}/?#=&%+-]))[\p{L}\p{N}_]/
 const NO_LINK_AFTER = /^(?!https?:\/\/)/i;
 // A French or Italian article or pronoun that belongs to the word behind it, as in
 // "/wiki/L'amour" or "Aujourd'hui". That word is longer than an ending such as "x's".
-const ELISION = /[/_-](?:\p{L}|qu|aujourd)['’][aeiouyhàâäæéèêëîïôöœùûü]\p{L}{2}$/iu;
+const ELISION = /[/_=-](?:\p{L}|aujourd|(?:jus|lors|puis|pres|quel)?qu|d[ae]ll|nell|sull)['’][aeiouyhàâäæéèêëîïôöœùûü]\p{L}{2}$/iu;
 const GOES_ON = {
     "'": APOSTROPHE_IN_LINK,
     "’": APOSTROPHE_IN_LINK,
@@ -51,10 +51,10 @@ const openMark = (mark) => new RegExp(String.raw `(?<![\p{L}\p{N}${mark}])(${mar
 const OPEN_MARK = { _: openMark("_"), "~": openMark("~") };
 // What stands in brackets after a link: "[1]", "[/url]" or "[the run]". The last folder of
 // "/app/[slug]" is part of it, and so are a parameter's brackets: "?ids[]" and "?ids=[1]".
-const NOTE = /(?<!=)\[(?:\d+|\/\w+)\]$|(?<=[\p{L}\p{N})_])(?!(?<=[?&][^?&=]+)\[\])\[[^\][]*\]$/u;
-// "<https://example.com/a,b>" shows where the link ends. Not two links, and not Slack's
-// "<https://example.com|the run>".
-const IN_ANGLE_BRACKETS = /(?<=<)(?:(?![,;]https?:\/\/)[^\s<>|])+(?=>)/iuy;
+const NOTE = /(?<!=)\[\d+\]$|\[\/\w+\]$|(?<=[\p{L}\p{N})_])(?!(?<=[?&][^?&=]+)\[\])\[[^\][]*\]$/u;
+// "<https://example.com/a,b>" shows where the link ends. Not Slack's "<https://example.com|the run>",
+// and not two links, unless one is part of the other: "/web/2020/https://example.com".
+const IN_ANGLE_BRACKETS = /^https?:\/\/(?:(?!(?<![/=])https?:\/\/)[^\s<>|])+(?=>)/iu;
 function undoEscape(escape, jsonCode, escaped) {
     return jsonCode ? String.fromCharCode(Number.parseInt(jsonCode, 16)) : (escaped ?? utils.unescapeAll(escape));
 }
@@ -101,9 +101,10 @@ function isSeparatorInLink(text, start, index, inPath) {
     if (/^https?:\/\//i.test(rest))
         return false;
     // "url=https://example.com/x;status=500" and "url: https://example.com/x?a=1,ok: true"
-    // but not "Dashboard: https://example.com/x?host=web,db:9100", where the marks differ
+    // but not "Dashboard: https://example.com/x?host=web,db:9100", where only one has a space
     const fieldMark = /[=:] ?$/.exec(before)?.[0];
-    if (fieldMark && /^[\w.-]+([=:] ?)/.exec(rest)?.[1] === fieldMark)
+    const nextMark = /^[\w.-]+([=:] ?)/.exec(rest)?.[1];
+    if (fieldMark && (inPath ? nextMark?.[0] === fieldMark[0] : nextMark === fieldMark))
         return false;
     if (isFileAhead(rest))
         return true;
@@ -172,7 +173,7 @@ function endOfPlainLink(text, start, hostStart) {
         if (char === '"' && opened["{"].length === 0)
             break;
         if (GOES_ON[char]?.test(rest) === false &&
-            !ELISION.test(text.slice(Math.max(start, stop - 8), stop + 4)) &&
+            !ELISION.test(text.slice(Math.max(start, stop - 8), stop) + char + rest.slice(0, 3)) &&
             !isFileAhead(rest)) {
             break;
         }
@@ -204,10 +205,18 @@ function endOfPlainLink(text, start, hostStart) {
     const unclosed = Object.values(opened).flatMap(([first]) => first ?? []);
     return { end: trimEnd(text, start, Math.min(stop, ...unclosed)), stop };
 }
-/** Encodes a link as a browser does: its host in ASCII, and the rest percent-encoded. */
+/**
+ * Encodes a link as a browser does: its host in ASCII, and the rest percent-encoded. One
+ * that no browser opens stays as it is, because encoding could make a folder its host:
+ * "https://@/example.org" would become "https:///example.org".
+ */
 export function encodeLink(link) {
+    if (!URL.canParse(link)) {
+        return link;
+    }
     const withAsciiHost = link.replace(/^(https?:\/\/)([^/?#:@]*[^\p{ASCII}][^/?#:@]*)/iu, (_, scheme, host) => {
-        return scheme + domainToASCII(host);
+        // What stands there can also be a user name, which needn't be a valid host.
+        return scheme + (domainToASCII(host) || host);
     });
     return normalizeLink(withAsciiHost);
 }
@@ -230,8 +239,8 @@ export function* readLinks(text) {
         if (start < readUpTo)
             continue;
         const isTarget = /\](?:\(\s*<?|:\s*<)$/.test(text.slice(Math.max(0, start - 8), start));
-        IN_ANGLE_BRACKETS.lastIndex = start;
-        const [whole] = isTarget ? [] : (IN_ANGLE_BRACKETS.exec(text) ?? []);
+        // A longer one is read like any other: the pattern can't take a link of megabytes.
+        const [whole] = (!isTarget && text[start - 1] === "<" && IN_ANGLE_BRACKETS.exec(text.slice(start, start + 4_096))) || [];
         const { end, stop } = isTarget
             ? { end: endOfTarget(text, start), stop: 0 }
             : whole

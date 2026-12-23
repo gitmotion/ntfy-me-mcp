@@ -188,7 +188,7 @@ describe('processActions', () => {
     });
 
     // Read whole, so that no button opens the part before the "@".
-    it.each(['https://github.com@example.org/x', 'https://a.b%40c.com:pw@example.org/x', 'https://a.b:SECRET@example.org'])(
+    it.each(['https://github.com@example.org/x', 'https://bücher.de@example.org/x', 'https://bücher%.de@example.org/x', 'https://a.b%40c.com:pw@example.org/x', 'https://a.b:SECRET@example.org'])(
         'makes no button for a part of %s',
         (text) => {
             expect(processActions(text)).toEqual([]);
