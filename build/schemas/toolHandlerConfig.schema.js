@@ -1,5 +1,7 @@
 import { z } from "zod";
 export const toolHandlerConfigSchema = z.object({
+    // The profile these handlers belong to (#43). Answers then say where a call went.
+    profile: z.string().optional(),
     getDefaultTopic: z
         .function({
         input: [],

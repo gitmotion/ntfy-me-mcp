@@ -1,0 +1,59 @@
+import { z } from "zod";
+import { createAllowedTopicSchema } from "./ntfyTopic.schema.js";
+/**
+ * Lists the profiles for the agent, the default first (#43). `details` adds what only
+ * one tool needs to say about a profile.
+ */
+export function describeProfiles({ profiles }, details = () => "") {
+    return profiles
+        .map((profile, index) => {
+        const { description = "" } = profile;
+        const text = [
+            index === 0 ? "used if you leave this out." : "",
+            /[^.!?]$/.test(description) ? `${description}.` : description,
+            details(profile),
+        ]
+            .filter(Boolean)
+            .join(" ");
+        return text ? `${profile.name}: ${text}` : `${profile.name}.`;
+    })
+        .join(" ");
+}
+/**
+ * The parameters that choose where a call goes when profiles are configured (#43).
+ * There is no `url`, and a topic is only offered when a profile has a list of them.
+ *
+ * A profile's only topic is never named: on a public server, whoever knows it can read it.
+ */
+export function createProfileParameters(setup, use) {
+    const names = setup.profiles.map(({ name }) => name);
+    const topics = [...new Set(setup.profiles.flatMap(({ allowedTopics }) => allowedTopics))];
+    const purpose = use === "send" ? "Where to send it" : "Where to look for messages";
+    const list = describeProfiles(setup, ({ allowedTopics }) => allowedTopics.length > 0
+        ? `Topics: ${allowedTopics.join(", ")}.`
+        : `One fixed topic: if the user names a topic here, ask before ${use === "send" ? "sending" : "fetching"}.`);
+    return {
+        // Exactly as listed: a client's rule about one profile must not be passed with
+        // spaces or capitals. Only a blank one counts as left out, as everywhere.
+        profile: z
+            .preprocess((value) => (typeof value === "string" && !value.trim() ? undefined : value), z.enum(names, { error: `Unknown profile. Use one of: ${names.join(", ")}.` }).optional())
+            .describe(`${purpose}. ${list}`),
+        ...(topics.length > 0 && {
+            topic: createAllowedTopicSchema(topics, "One of the topics listed for the profile you use. If you leave this out, the profile's own topic is used", `Unknown topic. There is: ${topics.join(", ")}, only for profiles whose description lists topics.`),
+        }),
+        accessToken: z
+            .string()
+            .optional()
+            .describe("Optional access token to use instead of this profile's token. Only together with profile"),
+    };
+}
+/**
+ * With profiles, a parameter the tool doesn't have is refused instead of dropped, so a
+ * misspelled `profile` can't send a message to the default one. The error doesn't repeat it.
+ */
+export function refuseOtherParameters(shape) {
+    const accepted = Object.keys(shape).join(", ");
+    return z.strictObject(shape, {
+        error: ({ code }) => (code === "unrecognized_keys" ? `Unknown parameter. This tool accepts only: ${accepted}.` : undefined),
+    });
+}
