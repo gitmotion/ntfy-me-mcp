@@ -2152,7 +2152,7 @@
               "type": "string"
             },
             "attach": {
-              "description": "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, nothing is attached. With an attachment, the message can be at most 4096 bytes",
+              "description": "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, nothing is attached. Images in the message are sent as links. With an attachment, the message can be at most 4096 bytes",
               "type": "string"
             },
             "filename": {

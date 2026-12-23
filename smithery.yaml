@@ -42,7 +42,7 @@ startCommand:
       autoAttach:
         type: boolean
         default: true
-        description: Attach the first image linked in a message
+        description: Attach the first image linked in a message. Off also turns markdown images into links
   commandFunction:
     # A JS function that produces the CLI command based on the given config to start the MCP on stdio.
     |-

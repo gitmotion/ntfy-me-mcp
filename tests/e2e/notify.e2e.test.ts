@@ -89,6 +89,18 @@ describe("ntfy_me against a real ntfy server", () => {
         expect(plain?.attachment).toBeUndefined();
     });
 
+    it("sends no image that a device would load by itself with NTFY_AUTO_ATTACH=false (#74, #88)", async () => {
+        const topic = uniqueTopic("e2e_links");
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic, NTFY_AUTO_ATTACH: "false" });
+
+        const { isError } = await callTool(session, "ntfy_me", { title: "Done", message: "**Done** ![chart](https://example.com/chart.png)" });
+
+        expect(isError).toBeFalsy();
+        const [message] = await pollTopic(ntfyUrl, topic);
+        expect(message).toMatchObject({ message: "**Done** [chart](https://example.com/chart.png)", content_type: "text/markdown" });
+        expect(message.attachment).toBeUndefined();
+    });
+
     it("never lets ntfy cut a long message short because it contains an image (#27)", async () => {
         const topic = uniqueTopic("e2e_long");
         session = await connect({ NTFY_URL: attachmentsNtfyUrl, NTFY_TOPIC: topic });

@@ -552,7 +552,7 @@ describe("createToolHandlers", () => {
         );
 
         describe("with NTFY_AUTO_ATTACH=false (#74)", () => {
-            const send = async (args: { message: string; attach?: string }) => {
+            const send = async (args: { message: string; attach?: string; markdown?: boolean }) => {
                 mockFetch.mockResolvedValueOnce(createResponse());
                 await buildHandlers({ autoAttach: false }).handleNotifyTool({ title: "T", priority: "default", ...args });
                 return mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
@@ -570,6 +570,38 @@ describe("createToolHandlers", () => {
 
                 expect(headers["X-Attach"]).toBe("https://example.com/explicit.jpg");
             });
+
+            // The apps load an image in a markdown message as soon as it is on screen (#88).
+            it.each([undefined, true])("sends an image in the message as a link, with markdown: %s", async (markdown) => {
+                const headers = await send({ message: "**Done** ![chart](https://example.com/chart.png)", markdown });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe("**Done** [chart](https://example.com/chart.png)");
+                expect(headers["X-Markdown"]).toBe("true");
+                expect(headers["X-Actions"]).toContain("https://example.com/chart.png");
+            });
+
+            it.each([undefined, true])("sends a message as plain text if it can't take the image out, with markdown: %s", async (markdown) => {
+                const message = "Write `![chart](https://example.com/chart.png)`";
+                const headers = await send({ message, markdown });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe(message);
+                expect(headers).not.toHaveProperty("X-Markdown");
+            });
+
+            it("leaves a message alone that is sent as plain text anyway", async () => {
+                const message = "**Done** ![chart](https://example.com/chart.png)";
+                await send({ message, markdown: false });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe(message);
+            });
+        });
+
+        it("leaves a markdown image in the message by default", async () => {
+            const message = "**Done** ![chart](https://example.com/chart.png)";
+            mockFetch.mockResolvedValueOnce(createResponse());
+            await buildHandlers().handleNotifyTool({ title: "T", priority: "default", message });
+
+            expect(mockFetch.mock.calls[0][1]).toMatchObject({ body: message, headers: { "X-Markdown": "true" } });
         });
 
         it("sends no X-Attach when no image is present and attach is omitted", async () => {
