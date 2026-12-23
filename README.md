@@ -400,7 +400,9 @@ npm start
 
 ### Environment Variables
 
-Create a `.env` file by copying the example: `cp .env.example .env` — see [`.env.example`](.env.example) for reference.
+Set these in your MCP client's config. If you run the server yourself, you can use a `.env` file instead: `cp .env.example .env` (see [`.env.example`](.env.example)).
+
+All settings come from one place. A `.env` file in the folder the server starts in is only read when the server's environment (your client's config or your shell) sets no `NTFY_*` variable. If it is ignored and only it names a server other than ntfy.sh, the server stops and says so.
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |

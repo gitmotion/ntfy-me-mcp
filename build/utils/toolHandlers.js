@@ -103,7 +103,7 @@ export function createToolHandlers(config = {}) {
         if (defaultTopic) {
             return validateNtfyTopic(defaultTopic, "NTFY_TOPIC");
         }
-        throw new Error("NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable.");
+        throw new Error("NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there.");
     }
     /**
      * A non-blank accessToken is always used. A blank one ("", "  ") means "not

@@ -14,8 +14,9 @@ const envVars = [...new Set(envReads)];
 describe("docs stay in step with the code (#61)", () => {
     it("finds the env vars the server reads", () => {
         expect(envVars).toEqual(expect.arrayContaining(["NTFY_TOPIC", "NTFY_URL", "NTFY_TOKEN"]));
-        // A read in another form, such as destructuring, would go unnoticed.
-        expect(source.match(/process\.env\b/g)).toHaveLength(envReads.length);
+        // A read in another form, such as destructuring, would go unnoticed. The three other
+        // uses decide whether the settings come from the environment or from ./.env.
+        expect(source.match(/process\.env\b/g)).toHaveLength(envReads.length + 3);
     });
 
     it.each([

@@ -497,7 +497,7 @@ export function validateStartupConfig(
 ): { topic: string; url: string } {
     if (!topic) {
         throw new Error(
-            "NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable."
+            "NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there."
         );
     }
 

@@ -17,19 +17,31 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const packagePath = join(__dirname, "..", "package.json");
 const packageJson = JSON.parse(fs.readFileSync(packagePath, "utf8"));
+// Settings come from one place, never two: the server's environment (the client's config or
+// a shell) or, when it has none, ./.env.
+const isSetting = (name) => /^NTFY_/i.test(name);
+const settings = Object.keys(process.env).filter(isSetting);
+const passedSettings = settings.filter((name) => process.env[name]?.trim());
+if (passedSettings.length === 0) {
+    // Blank ones count as not set, and would keep ./.env from setting them.
+    settings.forEach((name) => delete process.env[name]);
+}
 // Explicit options take precedence over dotenv's DOTENV_* / DOTENV_CONFIG_*
 // env vars: never print (stdout is the MCP JSON-RPC channel), never let a
 // .env override the client's config, and only read ./.env as UTF-8 (dotenv 17
 // behavior). DOTENV_FAST is left alone: its parser reads .env files the same.
-dotenv.config({
+const { parsed: envFile = {} } = dotenv.config({
     quiet: true,
     debug: false,
     override: false,
     path: join(process.cwd(), ".env"),
     encoding: "utf8",
+    ...(passedSettings.length > 0 ? { processEnv: {} } : {}),
 });
+const unusedSettings = passedSettings.length > 0 ? Object.keys(envFile).filter((name) => isSetting(name) && envFile[name].trim()) : [];
+const DEFAULT_NTFY_URL = "https://ntfy.sh";
 const NTFY_TOPIC = process.env.NTFY_TOPIC;
-const NTFY_URL = process.env.NTFY_URL || "https://ntfy.sh";
+const NTFY_URL = process.env.NTFY_URL || DEFAULT_NTFY_URL;
 const RAW_NTFY_TOKEN = process.env.NTFY_TOKEN?.trim() ?? "";
 const HAS_UNRESOLVED_TOKEN_INPUT = isUnresolvedInputReference(RAW_NTFY_TOKEN);
 // Any other ${…} the client didn't substitute (#46), e.g. ${env:NTFY_TOKEN}.
@@ -39,6 +51,16 @@ const NTFY_ALLOW_TOPIC_OVERRIDE = parseBooleanEnv(process.env.NTFY_ALLOW_TOPIC_O
 const NTFY_ALLOW_URL_OVERRIDE = parseBooleanEnv(process.env.NTFY_ALLOW_URL_OVERRIDE);
 const NTFY_EMAIL_DEFAULT = parseBooleanEnv(process.env.NTFY_EMAIL_DEFAULT);
 async function initializeServer() {
+    if (unusedSettings.length > 0) {
+        logger.warn(`Not using ${unusedSettings.join(", ")} from ./.env: the server's environment (your MCP client or a shell) already sets ${passedSettings.join(", ")}. All settings come from one place: set them all there, or all in ./.env.`);
+        // Whoever kept their own server's address there would now send everything to ntfy.sh.
+        const serverName = unusedSettings.find((name) => name.toUpperCase() === "NTFY_URL");
+        const isDefaultServer = serverName && URL.parse(envFile[serverName])?.hostname === new URL(DEFAULT_NTFY_URL).hostname;
+        if (serverName && !isDefaultServer && !process.env.NTFY_URL?.trim()) {
+            logger.error(`It isn't clear which ntfy server to use: only ./.env names one, and ./.env is not used. Set NTFY_URL where ${passedSettings[0]} is set: to your own server, or to ${DEFAULT_NTFY_URL} for the public one. Exiting.`);
+            process.exit(1);
+        }
+    }
     // Validate before anything logs NTFY_URL (#30): a URL with embedded
     // credentials must never reach stderr, which clients keep in log files.
     let defaultTopic;

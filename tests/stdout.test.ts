@@ -204,6 +204,31 @@ describe("dotenv can't interfere with the MCP channel or the client's config", (
         expect(stdout).toBe("");
     });
 
+    it("writes nothing to stdout about a setting that ./.env can't change", async () => {
+        workDir = mkdtempSync(join(tmpdir(), "ntfy-me-debug-"));
+        writeFileSync(join(workDir, ".env"), "NTFY_TOPIC=from_dotenv\nNTFY_URL=http://127.0.0.1:9\nMARK=from_dotenv\n");
+
+        const { stdout, stderr } = await startAndStop(workDir, { MARK: "client", DOTENV_DEBUG: "true", DOTENV_CONFIG_DEBUG: "true" });
+
+        expect(stderr).toContain("http://127.0.0.1:9/from_dotenv");
+        expect(stdout).toBe("");
+    });
+
+    it("never lets ./.env replace a variable, even with DOTENV_OVERRIDE / DOTENV_CONFIG_OVERRIDE set", async () => {
+        workDir = mkdtempSync(join(tmpdir(), "ntfy-me-replace-"));
+        writeFileSync(join(workDir, ".env"), "NTFY_TOPIC=from_dotenv\nNTFY_URL=http://127.0.0.1:9\nMARK=from_dotenv\n");
+        const printMark = `data:text/javascript,process.on("exit", () => console.error("MARK=" + process.env.MARK)); process.once("SIGTERM", () => process.exit());`;
+
+        const { stderr } = await startAndStop(
+            workDir,
+            { MARK: "client", DOTENV_OVERRIDE: "true", DOTENV_CONFIG_OVERRIDE: "true" },
+            ["--import", printMark]
+        );
+
+        expect(stderr).toContain("http://127.0.0.1:9/from_dotenv");
+        expect(stderr).toContain("MARK=client");
+    });
+
     it("keeps the client's env over a .env, even with DOTENV_OVERRIDE / DOTENV_CONFIG_OVERRIDE set", async () => {
         workDir = mkdtempSync(join(tmpdir(), "ntfy-me-override-"));
         writeFileSync(join(workDir, ".env"), "NTFY_URL=http://dotenv.invalid\nNTFY_TOPIC=dotenv_topic\n");
@@ -221,12 +246,73 @@ describe("dotenv can't interfere with the MCP channel or the client's config", (
 
     it("loads ./.env from the working directory", async () => {
         workDir = mkdtempSync(join(tmpdir(), "ntfy-me-load-"));
-        // The client doesn't set NTFY_TOPIC, so only ./.env can supply it.
-        writeFileSync(join(workDir, ".env"), "NTFY_TOPIC=loaded_from_dotenv\n");
+        writeFileSync(join(workDir, ".env"), "NTFY_URL=http://127.0.0.1:9\nNTFY_TOPIC=loaded_from_dotenv\n");
 
-        const { stderr } = await startAndStop(workDir, { NTFY_URL: "http://127.0.0.1:9" });
+        // A blank setting, such as an input left empty in the client, doesn't count as set,
+        // and another program's variable isn't a setting.
+        const { stderr } = await startAndStop(workDir, { NTFY_URL: "", NTFY_EMAIL: " ", MY_NTFY_TOPIC: "x" });
 
         expect(stderr).toContain("http://127.0.0.1:9/loaded_from_dotenv");
+        expect(stderr).not.toContain("Not using");
+    });
+
+    it.each([
+        ["a token", "NTFY_TOKEN=tk_dotenv\nntfy_topic=dotenv.invalid", "NTFY_TOKEN, ntfy_topic"],
+        ["the server used anyway", "NTFY_URL=http://NTFY.sh/\nNTFY_TOKEN=\nNTFY_EMAIL=' '", "NTFY_URL"],
+        ["an email address", "NTFY_EMAIL=someone@dotenv.invalid\nNTFY_EMAIL_DEFAULT=true", "NTFY_EMAIL, NTFY_EMAIL_DEFAULT"],
+        ["an override", "OTHER=1\nexport NTFY_ALLOW_URL_OVERRIDE='yes'", "NTFY_ALLOW_URL_OVERRIDE"],
+    ])("takes no setting from ./.env when the client passes some: %s", async (_name, file, ignored) => {
+        workDir = mkdtempSync(join(tmpdir(), "ntfy-me-mixed-"));
+        writeFileSync(join(workDir, ".env"), `${file}\n`);
+
+        const { stderr } = await startAndStop(workDir, { NTFY_TOPIC: "client_topic" });
+
+        expect(stderr).toContain("No NTFY_TOKEN configured for https://ntfy.sh/client_topic");
+        expect(stderr).toContain("Server locked to NTFY_URL (https://ntfy.sh)");
+        expect(stderr).not.toContain("email");
+        expect(stderr).not.toContain("dotenv.invalid");
+        expect(stderr).toContain(`Not using ${ignored} from ./.env: the server's environment (your MCP client or a shell) already sets NTFY_TOPIC. All settings come from one place: set them all there, or all in ./.env.`);
+    });
+
+    // Going on would send everything to public ntfy.sh.
+    it.each(["NTFY_URL=http://dotenv.invalid", "NTFY_URL=dotenv.invalid", "ntfy_url=https://dotenv.invalid"])("stops when only ./.env names another server: %s", async (file) => {
+        workDir = mkdtempSync(join(tmpdir(), "ntfy-me-server-"));
+        writeFileSync(join(workDir, ".env"), `${file}\n`);
+
+        const { exitCode, stdout, stderr } = await runUntilExit(
+            workDir,
+            { NTFY_TOPIC: "client_topic", NTFY_TOKEN: "tk_client", NTFY_URL: "" },
+            INITIALIZE_REQUEST
+        );
+
+        expect(exitCode).toBe(1);
+        expect(stdout).toBe("");
+        expect(stderr).toContain("already sets NTFY_TOPIC, NTFY_TOKEN");
+        expect(stderr).toContain("Set NTFY_URL where NTFY_TOPIC is set");
+        expect(stderr).not.toContain("dotenv.invalid");
+        expect(stderr).not.toContain("tk_client");
+    });
+
+    it("explains a missing topic when ./.env has it but another setting comes from a shell", async () => {
+        workDir = mkdtempSync(join(tmpdir(), "ntfy-me-shell-"));
+        writeFileSync(join(workDir, ".env"), "NTFY_TOPIC=dotenv_topic\n");
+
+        const { exitCode, stderr } = await runUntilExit(workDir, { NTFY_URL: "http://127.0.0.1:9" }, INITIALIZE_REQUEST);
+
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain("Not using NTFY_TOPIC from ./.env");
+        expect(stderr).toContain("already sets NTFY_URL");
+        expect(stderr).toContain("Set it where your other settings are");
+    });
+
+    it("says nothing about a project's own .env", async () => {
+        workDir = mkdtempSync(join(tmpdir(), "ntfy-me-other-"));
+        writeFileSync(join(workDir, ".env"), "DATABASE_URL=postgres://localhost\n");
+
+        const { stderr } = await startAndStop(workDir, { NTFY_TOPIC: "client_topic" });
+
+        expect(stderr).toContain("https://ntfy.sh/client_topic");
+        expect(stderr).not.toContain(".env");
     });
 
     it("reads ./.env as UTF-8, ignoring DOTENV_ENCODING", async () => {
@@ -246,16 +332,16 @@ describe("dotenv can't interfere with the MCP channel or the client's config", (
 
     it("only reads ./.env, ignoring DOTENV_PATH", async () => {
         workDir = mkdtempSync(join(tmpdir(), "ntfy-me-path-"));
-        // The client doesn't set NTFY_URL, so only a loaded other.env could supply it.
+        // ./.env doesn't set NTFY_URL, so only a loaded other.env could supply it.
+        writeFileSync(join(workDir, ".env"), "NTFY_TOPIC=from_dotenv\n");
         writeFileSync(join(workDir, "other.env"), "NTFY_URL=http://from-other-file.invalid\n");
 
         const { stderr } = await startAndStop(workDir, {
-            NTFY_TOPIC: "client_topic",
             DOTENV_PATH: join(workDir, "other.env"),
             DOTENV_CONFIG_PATH: join(workDir, "other.env"),
         });
 
-        expect(stderr).toContain("https://ntfy.sh/client_topic");
+        expect(stderr).toContain("https://ntfy.sh/from_dotenv");
         expect(stderr).not.toContain("from-other-file");
     });
 });

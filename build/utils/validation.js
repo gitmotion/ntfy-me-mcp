@@ -389,7 +389,7 @@ export function validateAccessToken(token) {
  */
 export function validateStartupConfig(topic, url = "https://ntfy.sh") {
     if (!topic) {
-        throw new Error("NTFY_TOPIC environment variable is required. Please ensure it's added to your .env file or passed as an environment variable.");
+        throw new Error("NTFY_TOPIC environment variable is required. Set it where your other settings are: in your MCP client's config, or in ./.env if you keep all of them there.");
     }
     const validatedTopic = validateNtfyTopic(topic, "NTFY_TOPIC");
     validateNtfyUrl(url, "NTFY_URL");
