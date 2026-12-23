@@ -27,7 +27,7 @@ describe("sanitizeErrorMessage network failures (#18)", () => {
         );
     });
 
-    it.each(["UND_ERR_SOCKET", "ECONNRESET", "HPE_INVALID_CONSTANT"])(
+    it.each(["UND_ERR_SOCKET", "UND_ERR_HEADERS_OVERFLOW"])(
         "doesn't claim a connection failure for %s, which can happen after the request was sent",
         (code) => {
             expect(sanitizeErrorMessage(fetchFailed(code), "Failed to fetch ntfy messages")).toBe(
@@ -67,7 +67,7 @@ describe("sanitizeErrorMessage network failures (#18)", () => {
     });
 });
 
-describe("a connection that breaks before ntfy answers (#103)", () => {
+describe("an answer that gets lost (#103)", () => {
     const MESSAGE = "The backup is done";
     const CHECK = "so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.";
     let url = "http://127.0.0.1";
@@ -98,7 +98,8 @@ describe("a connection that breaks before ntfy answers (#103)", () => {
                 socket.on("error", () => undefined);
                 socket.on("data", (chunk) => {
                     request += chunk.toString();
-                    if (request.endsWith(MESSAGE) || /^GET .*\r\n\r\n$/s.test(request)) {
+                    // The whole request, or the start of a TLS handshake.
+                    if (request.endsWith(MESSAGE) || /^GET .*\r\n\r\n$/s.test(request) || request.startsWith("\x16")) {
                         received += request;
                         breakOff(socket);
                     }
@@ -113,7 +114,7 @@ describe("a connection that breaks before ntfy answers (#103)", () => {
             ["closes", "UND_ERR_SOCKET", (socket) => socket.end()],
             ["is reset", "ECONNRESET", (socket) => socket.resetAndDestroy()],
             ["closes partway through the headers", "UND_ERR_SOCKET", (socket) => socket.end("HTTP/1.1 200 OK\r\nConte")],
-        ])("that %s, only ntfy_me warns: the server has the message by then", async (_name, code, how) => {
+        ])("only ntfy_me warns when the connection %s: the server has the message by then", async (_name, code, how) => {
             breakOff = how;
 
             expect(await notifyError()).toBe(
@@ -121,6 +122,26 @@ describe("a connection that breaks before ntfy answers (#103)", () => {
             );
             expect(received).toContain(MESSAGE);
             expect(await fetchError()).toBe(`Failed to fetch ntfy messages: the request to the ntfy server failed (${code})`);
+        });
+
+        it.each([
+            ["a proxy added a header with a space in its name", "HTTP/1.1 200 OK\r\nX Cache: miss\r\n\r\n"],
+            ["its headers are too large", `HTTP/1.1 200 OK\r\nX: ${"x".repeat(20_000)}\r\n\r\n`],
+            ["it has two different lengths", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello"],
+            ["it isn't HTTP", "SSH-2.0-OpenSSH_9.6\r\n"],
+        ])("warns when the answer can't be read: %s", async (_name, answer) => {
+            breakOff = (socket) => socket.end(answer);
+
+            expect(await notifyError()).toBe(`Failed to send ntfy notification: not confirmed. The answer couldn't be read, ${CHECK}`);
+            expect(received).toContain(MESSAGE);
+        });
+
+        it("doesn't warn when the server closes during the TLS handshake", async () => {
+            breakOff = (socket) => socket.end();
+            url = url.replace("http:", "https:");
+
+            expect(await notifyError()).toBe("Failed to send ntfy notification: could not connect to the ntfy server (ECONNRESET)");
+            expect(received).not.toContain(MESSAGE);
         });
     });
 
@@ -133,6 +154,11 @@ describe("a connection that breaks before ntfy answers (#103)", () => {
             "every address of the server failed, the first by taking too long",
             "ETIMEDOUT",
             Object.assign(new AggregateError([systemError("connect", "ETIMEDOUT"), systemError("connect", "ENETUNREACH")]), { code: "ETIMEDOUT" }),
+        ],
+        [
+            "every address of the server failed, the first because it isn't allowed",
+            "EACCES",
+            Object.assign(new AggregateError([systemError("connect", "EACCES"), systemError("connect", "ENETUNREACH")]), { code: "EACCES" }),
         ],
         ["the attempt to connect was reset", "ECONNRESET", systemError("connect", "ECONNRESET")],
         ["connecting isn't allowed", "EACCES", systemError("connect", "EACCES")],

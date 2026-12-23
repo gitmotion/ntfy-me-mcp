@@ -22,6 +22,7 @@ import {
     getBrokenConnectionCode,
     getOtherServer,
     isSameOrigin,
+    isUnreadableAnswer,
     parseServerUrl,
     sanitizeErrorMessage,
     validateNtfyTopic,
@@ -50,10 +51,25 @@ function isRedirect(status: number): boolean {
 
 const NOT_CONFIRMED = "Failed to send ntfy notification: not confirmed.";
 
-const MAYBE_DELIVERED = "so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.";
+const CHECK_FIRST = "Check with ntfy_me_fetch before sending it again.";
 
-const PROBABLY_DELIVERED =
-    "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
+const MAYBE_DELIVERED = `so it may or may not have been delivered. ${CHECK_FIRST}`;
+
+const PROBABLY_DELIVERED = `The connection broke before ntfy's whole answer arrived, so it was probably delivered. ${CHECK_FIRST}`;
+
+/**
+ * Names in CHECK_FIRST what the call named: without the same topic, for example,
+ * ntfy_me_fetch looks in the default one and finds nothing (#103).
+ */
+function sayWhereToCheck(message: string, named: Record<string, string | undefined>): string {
+    const names = Object.keys(named).filter((name) => named[name]?.trim());
+    return names.length === 0
+        ? message
+        : message.replace(
+              CHECK_FIRST,
+              `Check with ntfy_me_fetch and the same ${new Intl.ListFormat("en-GB").format(names)} before sending it again.`
+          );
+}
 
 /**
  * What a proxy answers when ntfy's answer got lost or never came (#103). Envoy uses 503
@@ -62,16 +78,16 @@ const PROBABLY_DELIVERED =
  */
 const LOST_ANSWER_STATUSES = new Set([502, 503, 504, 520, 524]);
 
-/** What to say if the request went out and no answer came back; undefined for any other error. */
+/** What to say if the request went out and no usable answer came back; undefined for any other error. */
 function describeLostAnswer(error: unknown): Error | undefined {
-    if (isTimeout(error)) {
-        return new Error(`${NOT_CONFIRMED} There was no complete answer within 45 seconds, ${MAYBE_DELIVERED}`);
-    }
-
     const code = getBrokenConnectionCode(error);
-    return code
-        ? new Error(`${NOT_CONFIRMED} The connection broke before ntfy answered (${code}), ${MAYBE_DELIVERED}`)
-        : undefined;
+    const reason = isTimeout(error)
+        ? "There was no complete answer within 45 seconds"
+        : isUnreadableAnswer(error)
+          ? "The answer couldn't be read"
+          : code && `The connection broke before ntfy answered (${code})`;
+
+    return reason ? new Error(`${NOT_CONFIRMED} ${reason}, ${MAYBE_DELIVERED}`) : undefined;
 }
 
 function notFromNtfy(response: Response): Error {
@@ -461,9 +477,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             };
         } catch (error: unknown) {
             logger.error(`Failed to send ntfy notification: ${describeError(error)}`);
-            const message = sanitizeErrorMessage(
-                describeLostAnswer(error) ?? error,
-                "Failed to send ntfy notification"
+            const message = sayWhereToCheck(
+                sanitizeErrorMessage(describeLostAnswer(error) ?? error, "Failed to send ntfy notification"),
+                { profile, topic: customTopic, url: customUrl, accessToken }
             );
             return {
                 content: [

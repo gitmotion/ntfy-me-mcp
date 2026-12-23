@@ -259,6 +259,8 @@ const CONNECT_PHASE_CODES = new Set([
     "EHOSTUNREACH",
     "ENETUNREACH",
     "UND_ERR_CONNECT_TIMEOUT",
+    // Without a system call, only for a server that closes during the TLS handshake (#103).
+    "ECONNRESET",
 ]);
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_|^ERR_TLS_|^ERR_SSL_/;
 /**
@@ -301,6 +303,19 @@ function getNetworkFailure(error) {
 export function getBrokenConnectionCode(error) {
     const failure = getNetworkFailure(error);
     return failure?.wasConnected ? failure.code : undefined;
+}
+// undici's names for an answer it can't make sense of. The first one often has no code.
+const UNREADABLE_ANSWER_ERRORS = new Set([
+    "HTTPParserError",
+    "HeadersOverflowError",
+    "ResponseContentLengthMismatchError",
+]);
+/** Whether something answered, but not with valid HTTP. A proxy can spoil ntfy's answer (#103). */
+export function isUnreadableAnswer(error) {
+    return (error instanceof TypeError &&
+        error.message === "fetch failed" &&
+        error.cause instanceof Error &&
+        UNREADABLE_ANSWER_ERRORS.has(error.cause.name));
 }
 /** Native `fetch` gives up after 20 redirects, without an error code. */
 function isRedirectLoop(error) {

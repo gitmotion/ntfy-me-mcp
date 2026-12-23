@@ -127,6 +127,7 @@ describe("ntfy_me with profiles (#43)", () => {
         expect(text(await send({ profile: "work", topic: "deploys" }))).toContain(
             "Check with ntfy_me_fetch and the same profile and topic before sending it again."
         );
+        expect(text(await send({}))).toContain("Check with ntfy_me_fetch and the same profile before sending it again.");
     });
 
     it("doesn't confirm the topic of a profile that has only one", async () => {

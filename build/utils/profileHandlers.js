@@ -72,11 +72,8 @@ export function createProfileHandlers({ profiles, blank }) {
         if (wrongTopic) {
             return refuse(wrongTopic, profile.name);
         }
-        const rename = (text) => renameSettings(text, profile.prefix)
-            // With profiles, there is no url parameter to speak of.
-            .replace(", or url if you passed one", "")
-            // Without the profile, ntfy_me_fetch would look in the default one.
-            .replace("Check with ntfy_me_fetch before", "Check with ntfy_me_fetch and the same profile and topic before");
+        // With profiles, there is no url parameter to speak of.
+        const rename = (text) => renameSettings(text, profile.prefix).replace(", or url if you passed one", "");
         const result = await withLogFormat((line) => `[${profile.name}] ${rename(line)}`, () => run(handlers));
         if (!result.isError) {
             return result;
