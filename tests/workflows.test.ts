@@ -18,9 +18,11 @@ function fillIn(text: string, context: Context): string {
     return text.replace(/\$\{\{ (.+?) \}\}/g, (_, expression: string) => String(expression.split(" || ").map(read).find(Boolean) ?? ""));
 }
 
+const readStep = (workflow: string, name: string) => workflow.split(/^ {6}- name: /m).find((text) => text.startsWith(`${name}\n`)) ?? "";
+
 /** Runs a step's own script with bash, and returns its outputs and what it called npm with. */
 function runStep(workflow: string, name: string, context: Context) {
-    const step = workflow.split(/^ {6}- name: /m).find((text) => text.startsWith(`${name}\n`)) ?? "";
+    const step = readStep(workflow, name);
     const script = (/^ {8}run: \|\n((?: {10}.*\n|\n)+)/m.exec(step) ?? /^ {8}run: ([^|\n].*)$/m.exec(step))?.[1].replace(/^ {10}/gm, "");
     const env = [workflow.split(/^env:\n/m)[1]?.split(/^\S/m)[0], /^ {8}env:\n((?: {10}.*\n)+)/m.exec(step)?.[1]]
         .flatMap((block) => [...(block ?? "").matchAll(/^ +(\w+): (.+)$/gm)])
@@ -69,25 +71,34 @@ describe("GitHub workflows (#72)", () => {
         expect(steps.findIndex((step) => step.includes("docker/build-push-action@"))).toBeGreaterThan(sync);
     });
 
-    // The image gets its version from the checked-out folder; without it, the action reads
-    // the repository again, where package.json still has another version.
-    it("leaves the Docker Hub page as it is for a prerelease (#84)", () => {
-        const [, update = ""] = readWorkflow("publish-docker.yml").split(/^ {6}- name: (?=Update Docker Hub description\n)/m);
+    // The image gets its version from the checked-out folder; without `context`, the action
+    // reads the repository again, where package.json still has another version.
+    it("builds the image from the folder with that version, and only pushes a release", () => {
+        const build = readStep(readWorkflow("publish-docker.yml"), "Build Docker image");
 
-        expect(/^ +if: (.+)$/m.exec(update)?.[1]).toBe(
+        expect(build).toContain("context: .\n");
+        expect(build).toContain("push: ${{ github.event_name == 'release' }}\n");
+        expect(build).toContain("tags: ${{ steps.image_tags.outputs.tags }}\n");
+    });
+
+    const conditionOf = (file: string, step: string) => /^ {8}if: (.+)$/m.exec(readStep(readWorkflow(file), step))?.[1];
+
+    it.each([
+        ["publish-npm.yml", "Resolve release version"],
+        ["publish-npm.yml", "Publish to npm"],
+        ["publish-docker.yml", "Resolve release version"],
+    ])("%s: %s, only for a release", (file, step) => {
+        expect(conditionOf(file, step)).toBe("github.event_name == 'release'");
+    });
+
+    it("leaves the Docker Hub page as it is for a prerelease (#84)", () => {
+        expect(conditionOf("publish-docker.yml", "Update Docker Hub description")).toBe(
             "steps.release_version.outputs.prerelease != 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')"
         );
     });
 
-    it("builds the image from the folder with that version, and only pushes a release", () => {
-        const [, build] = readWorkflow("publish-docker.yml").split("uses: docker/build-push-action@");
-
-        expect(build).toContain("context: .\n");
-        expect(build).toContain("push: ${{ github.event_name == 'release' }}\n");
-    });
-
     // Publishing a release creates its tag, so both events start the same workflows at once.
-    it.each(workflows.filter(([, workflow]) => /^ {2}release:/m.test(workflow)))("%s: nothing else for the same tag cancels a release (#90)", (_name, workflow) => {
+    it.each(workflows.filter(([, workflow]) => /^ {2}release:/m.test(workflow)))("%s: a push or a manual run for the same tag can't cancel a release (#90)", (_name, workflow) => {
         const [, group = "", cancels] = /^concurrency:\n {2}group: (.+)\n {2}cancel-in-progress: (.+)$/m.exec(workflow) ?? [];
         const groupFor = (event_name: string, event: Context = {}) =>
             fillIn(group, { github: { workflow: "w", ref: "refs/tags/v1.7.0", event_name, event }, inputs: { tag: "v1.7.0" } });
@@ -102,17 +113,19 @@ describe("GitHub workflows (#72)", () => {
     describe.skipIf(process.platform === "win32")("a prerelease (#84)", () => {
         const publish = (tag_name: string, prerelease: boolean) => {
             const github = { event_name: "release", repository: "gitmotion/ntfy-me-mcp", repository_owner: "gitmotion", event: { release: { tag_name, prerelease }, repository: { name: "ntfy-me-mcp" } } };
-            const [npm, docker] = ["publish-npm.yml", "publish-docker.yml"].map((file) => {
-                const release_version = { outputs: runStep(readWorkflow(file), "Resolve release version", { github }) };
+            // The last step gets the outputs of the first one under the id that it has in the workflow.
+            const run = (file: string, step: string) => {
+                const workflow = readWorkflow(file);
+                const [, id] = /^ {8}id: (\w+)$/m.exec(readStep(workflow, "Resolve release version")) ?? [];
+                const steps = { [id]: { outputs: runStep(workflow, "Resolve release version", { github }) } };
 
-                return (step: string) => runStep(readWorkflow(file), step, { github, steps: { release_version } });
-            });
-
-            const images = docker("Generate image tags").tags.split("\n");
+                return runStep(workflow, step, { github, steps });
+            };
+            const images = run("publish-docker.yml", "Generate image tags").tags.split("\n");
             const tagsOf = (image: string) => images.filter((tag) => tag.startsWith(`${image}:`)).map((tag) => tag.slice(image.length + 1));
 
             return {
-                npm: npm("Publish to npm").npm,
+                npm: run("publish-npm.yml", "Publish to npm").npm,
                 dockerHub: tagsOf("gitmotion/ntfy-me-mcp"),
                 ghcr: tagsOf("ghcr.io/gitmotion/ntfy-me-mcp"),
             };
@@ -172,11 +185,11 @@ describe("GitHub workflows (#72)", () => {
 
         // The README's button downloads it from the latest release, and GitHub goes by the mark, not the version.
         it("doesn't reach the README's button with a prerelease (#84)", () => {
-            const [, mark = ""] = jobs.attach.split(/^ {6}- name: (?=Mark )/m);
-
-            expect(mark).toContain("if: contains(env.TAG, '-')\n");
-            expect(mark).toContain('run: gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"\n');
-            expect(jobs.attach.indexOf("--prerelease")).toBeLessThan(jobs.attach.indexOf("gh release upload"));
+            expect(jobs.attach.match(/\brun: .+$/gm)).toEqual([
+                'run: gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"',
+                'run: gh release upload "$TAG" ntfy-me-mcp.mcpb --clobber --repo "$GITHUB_REPOSITORY"',
+            ]);
+            expect(conditionOf("publish-mcpb.yml", "Mark a version such as v1.7.0-rc.1 as a prerelease")).toBe("contains(env.TAG, '-')");
         });
 
         it("is handed over to that job, which needs no checkout to attach it", () => {
