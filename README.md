@@ -100,7 +100,7 @@ The server includes intelligent features like automatic URL detection for creati
 - 🔑 **Input Masking**: Securely store your ntfy token in your vs config!
 - 📨 **Email**: Also send notifications to your email address (needs an ntfy server with email enabled)
 - 🌐 **Self-hosted Support**: Works with both ntfy.sh and self-hosted ntfy instances
-- 🧭 **Profiles**: Reach [several ntfy servers](#profiles-several-places-to-send-to) from one server entry; the agent picks the right one by name
+- 🧭 **Profiles**: Reach [several ntfy servers](#profiles-several-places-to-send-to) from one server entry; the agent picks one by name
 
 ## Table of Contents
 
