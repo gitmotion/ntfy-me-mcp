@@ -23,7 +23,7 @@ function createResponse({
         status,
         redirected,
         headers: new Headers(contentType ? { "content-type": contentType } : {}),
-        text: vi.fn().mockResolvedValue(text),
+        body: new Response(text).body,
         json: () => Promise.resolve(text).then((body) => JSON.parse(body) as unknown),
     } as unknown as Response;
 }
@@ -80,25 +80,28 @@ describe("fetchMessages", () => {
                     "X-Tags": "ops,prod",
                 },
                 redirect: "manual",
+                signal: expect.any(AbortSignal) as AbortSignal,
             }
         );
         expect(result).toEqual({
-            alerts: [
-                {
-                    id: "1",
-                    time: 1,
-                    event: "message",
-                    topic: "alerts",
-                    message: "first",
-                },
-                {
-                    id: "2",
-                    time: 2,
-                    event: "message",
-                    topic: "alerts",
-                    message: "second",
-                },
-            ],
+            topics: {
+                alerts: [
+                    {
+                        id: "1",
+                        time: 1,
+                        event: "message",
+                        topic: "alerts",
+                        message: "first",
+                    },
+                    {
+                        id: "2",
+                        time: 2,
+                        event: "message",
+                        topic: "alerts",
+                        message: "second",
+                    },
+                ],
+            },
         });
     });
 
@@ -273,11 +276,11 @@ describe("fetchMessages", () => {
         mockFetch.mockResolvedValueOnce(createResponse({ text }));
 
         const result = await fetchMessages({ url: "https://ntfy.sh", topic: "alerts" });
-        expect(result?.alerts).toHaveLength(1);
+        expect(result?.topics.alerts).toHaveLength(1);
     });
 
     it("says the connection broke, instead of failing without a reason (#69)", async () => {
-        const broken = { ...createResponse(), text: () => Promise.reject(new TypeError("terminated")) } as Response;
+        const broken = { ...createResponse(), body: new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) }) } as Response;
         mockFetch.mockResolvedValueOnce(broken);
 
         await expect(fetchMessages({ url: "https://ntfy.sh", topic: "alerts" })).rejects.toThrow(
@@ -340,22 +343,24 @@ describe("fetchMessages", () => {
         });
 
         expect(result).toEqual({
-            alerts: [
-                {
-                    id: "1",
-                    time: 1,
-                    event: "message",
-                    topic: "alerts",
-                    message: "valid",
-                },
-                {
-                    id: "2",
-                    time: 2,
-                    event: "message",
-                    topic: "alerts",
-                    message: "still valid",
-                },
-            ],
+            topics: {
+                alerts: [
+                    {
+                        id: "1",
+                        time: 1,
+                        event: "message",
+                        topic: "alerts",
+                        message: "valid",
+                    },
+                    {
+                        id: "2",
+                        time: 2,
+                        event: "message",
+                        topic: "alerts",
+                        message: "still valid",
+                    },
+                ],
+            },
         });
     });
 
@@ -392,22 +397,24 @@ describe("fetchMessages", () => {
         });
 
         expect(result).toEqual({
-            alerts: [
-                {
-                    id: "1",
-                    time: 1,
-                    event: "message",
-                    topic: "alerts",
-                    message: "valid",
-                },
-                {
-                    id: "2",
-                    time: 2,
-                    event: "message",
-                    topic: "alerts",
-                    message: "still valid",
-                },
-            ],
+            topics: {
+                alerts: [
+                    {
+                        id: "1",
+                        time: 1,
+                        event: "message",
+                        topic: "alerts",
+                        message: "valid",
+                    },
+                    {
+                        id: "2",
+                        time: 2,
+                        event: "message",
+                        topic: "alerts",
+                        message: "still valid",
+                    },
+                ],
+            },
         });
     });
 

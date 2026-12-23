@@ -15,5 +15,13 @@ export const publishReceiptSchema = ntfyEventSchema.extend({
 });
 /** An ntfy message id. Other text in its place isn't one, and never reaches the model (#71). */
 export const NTFY_MESSAGE_ID_PATTERN = /^[A-Za-z0-9]{12}$/;
+/**
+ * The line ntfy adds to a 200 answer when it stops partway, for example because the
+ * daily bandwidth ran out (#76). No message has a `code` and an `http`.
+ */
+export const stoppedPartwaySchema = z.object({
+    code: z.number(),
+    http: z.number(),
+});
 /** ntfy's error for a `since` it doesn't understand (#71). A 400 alone has many causes. */
 export const sinceRefusedSchema = z.object({ code: z.literal(40008) });

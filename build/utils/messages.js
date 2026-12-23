@@ -1,7 +1,8 @@
+import { ANSWER_TIMEOUT_MS, AnswerTooLargeError, isTimeout, readAnswer } from './answers.js';
 import { encodeHeaderValue } from './headers.js';
 import { describeError, Logger } from './logger.js';
 import { messageDataSchema, } from '../schemas/messageData.schema.js';
-import { ntfyEventSchema, sinceRefusedSchema } from '../schemas/ntfyAnswer.schema.js';
+import { ntfyEventSchema, sinceRefusedSchema, stoppedPartwaySchema } from '../schemas/ntfyAnswer.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
 import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
@@ -30,13 +31,33 @@ async function isSinceRefused(response) {
     if (response.status !== 400) {
         return false;
     }
-    return sinceRefusedSchema.safeParse(await response.json().catch(() => undefined)).success;
+    const answer = await readAnswer(response).catch(() => '');
+    return sinceRefusedSchema.safeParse(parseLine(answer)).success;
+}
+const TIMED_OUT = 'Failed to fetch ntfy messages: no complete answer within 45 seconds. Try again, or use a shorter since.';
+/** Why the answer lacks messages, if it does (#76). ntfy sends the oldest message first. */
+function describeMissing(response, answer, lines) {
+    const reasons = [];
+    if (response.headers.get('x-messages-truncated') === '1') {
+        reasons.push("ntfy sends only the newest 10 MB, and applies filters afterwards, so older messages are missing. They can't be fetched; a shorter since gives a complete list of that shorter time.");
+    }
+    const stopped = lines.map((line) => stoppedPartwaySchema.safeParse(line).data).find((line) => line !== undefined);
+    if (stopped) {
+        reasons.push(stopped.http === 429
+            ? 'ntfy stopped partway because one of its limits was reached, so the newest messages are missing. Use a shorter since, or try again later.'
+            : 'ntfy stopped partway because of an error, so the newest messages are missing. Try again.');
+    }
+    else if (lines.length > 0 && lines.at(-1) === undefined && !answer.endsWith('\n')) {
+        // ntfy ends every line with a line break. A proxy can hide that its connection broke.
+        reasons.push('The answer broke off partway, so the newest messages are missing. Try again.');
+    }
+    return reasons.join(' ') || undefined;
 }
 /**
  * Fetches cached messages from an ntfy server
  *
  * @param options Configuration options for the fetch operation
- * @returns A record of message arrays organized by topic
+ * @returns The messages, or null if there are none
  */
 export async function fetchMessages(options) {
     try {
@@ -106,6 +127,7 @@ export async function fetchMessages(options) {
         const response = await fetch(endpoint.toString(), {
             headers,
             redirect: parsedOptions.followRedirects ? 'follow' : 'manual',
+            signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
         });
         if (!response.ok) {
             // Handle authentication errors
@@ -122,7 +144,12 @@ export async function fetchMessages(options) {
                 ((await isSinceRefused(response)) ? SINCE_HINT : ''));
         }
         // Get the raw response data
-        const rawResponse = await response.text().catch((error) => {
+        const rawResponse = await readAnswer(response).catch((error) => {
+            if (isTimeout(error))
+                throw error;
+            if (error instanceof AnswerTooLargeError) {
+                throw new Error('Failed to fetch ntfy messages: the answer is larger than 64 MB. Use a shorter since.');
+            }
             logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
             throw new Error('Failed to fetch ntfy messages: the connection broke before the whole answer arrived. Try again.');
         });
@@ -133,13 +160,18 @@ export async function fetchMessages(options) {
             .map(parseLine);
         // Another server's answer, e.g. a login page, is not an empty topic (#69). ntfy
         // names the format even when there is nothing to send.
+        const hasNtfyFormat = response.headers.get('content-type')?.includes('ndjson') ?? false;
         const isFromNtfy = lines.length > 0
-            ? lines.some((line) => ntfyEventSchema.safeParse(line).success)
-            : response.headers.get('content-type')?.includes('ndjson');
+            ? lines.some((line) => ntfyEventSchema.safeParse(line).success) ||
+                // The start of the only message, cut off on the way.
+                (hasNtfyFormat && lines.at(-1) === undefined && rawResponse.startsWith('{"id":"'))
+            : hasNtfyFormat;
         if (!isFromNtfy) {
             throw new Error('Failed to fetch ntfy messages: not an answer from ntfy.' + (describeRedirect(response) || NOT_NTFY_HINT));
         }
-        if (lines.length === 0)
+        // ntfy filters a list after cutting it, so an empty answer can be incomplete too.
+        const incomplete = describeMissing(response, rawResponse, lines);
+        if (lines.length === 0 && !incomplete)
             return null;
         const messageData = lines
             .map((parsedLine) => {
@@ -163,10 +195,10 @@ export async function fetchMessages(options) {
                 messageRecords[topic] = [];
             messageRecords[topic].push(data);
         });
-        return messageRecords;
+        return { topics: messageRecords, ...(incomplete && { incomplete }) };
     }
     catch (error) {
         logger.error('Failed to fetch messages from ntfy server.');
-        throw error;
+        throw isTimeout(error) ? new Error(TIMED_OUT) : error;
     }
 }

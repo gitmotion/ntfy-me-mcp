@@ -59,6 +59,7 @@ src/
     actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
     attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
     markdown.ts            markdown detection (regex fast path, markdown-it fallback)
+    answers.ts             readAnswer(): reads ntfy's answers, with a time and a size limit
     headers.ts             encodeHeaderValue(): RFC 2047-encodes non-ASCII header values (ntfy decodes them)
     logger.ts              Logger singleton (every level writes to stderr) + describeError() for log lines
 skills/                    Agent Skills for users of the server, one <name>/SKILL.md each (published with the npm package)
@@ -112,6 +113,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
 - Test files mirror source concerns:
   - `tests/toolHandlers.test.ts`: handler behavior, with the global `fetch` stubbed (`vi.stubGlobal`) and `fetchMessages` mocked
   - `tests/messages.test.ts`: fetch and NDJSON parsing, with the global `fetch` stubbed
+  - `tests/answerLimits.test.ts`: slow, oversized and cut-off answers, with real requests to a local server
   - `tests/headers.test.ts`: RFC 2047 header encoding; `tests/toolHandlers.headers.test.ts`: encoded headers and error diagnostics in the handlers; `tests/networkErrors.test.ts`: connection-error sanitization
   - `tests/validation.test.ts`: URL/topic rules and error sanitization
   - `tests/*Schema.test.ts`: schema behavior

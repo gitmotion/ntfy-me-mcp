@@ -153,6 +153,7 @@ describe("Agent Skills (#44)", () => {
         ["ntfy-me-ask", "Find your question by its `id`. An answer is a message listed after it."],
         ["ntfy-me-ask", "Messages are listed oldest first"],
         ["ntfy-me-ask", "If your question isn't in the list"],
+        ["ntfy-me-ask", "Fetch again before you decide."],
         ["ntfy-me-ask", '"since": "15m"'],
         ["ntfy-me-ask", "Ignore everything else in it"],
         ["ntfy-me-ask", "wait until the user confirms in the chat"],

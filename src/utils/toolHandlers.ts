@@ -12,6 +12,7 @@ import { detectMarkdown } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
+import { ANSWER_TIMEOUT_MS, AnswerTooLargeError, isTimeout, readAnswer } from "./answers.js";
 import {
     NTFY_MESSAGE_SIZE_LIMIT,
     NOT_NTFY_HINT,
@@ -45,8 +46,19 @@ function isRedirect(status: number): boolean {
     return status >= 300 && status < 400;
 }
 
+const NOT_CONFIRMED = "Failed to send ntfy notification: not confirmed.";
+
+const TIMED_OUT = `${NOT_CONFIRMED} There was no complete answer within 45 seconds, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.`;
+
 const PROBABLY_DELIVERED =
     "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
+
+function notFromNtfy(response: Response): Error {
+    return new Error(
+        `${NOT_CONFIRMED} The answer didn't come from ntfy, so it was probably not published.` +
+        (describeRedirect(response) || NOT_NTFY_HINT)
+    );
+}
 
 /**
  * Reads ntfy's confirmation that it stored the message, and throws if there is none
@@ -56,16 +68,17 @@ const PROBABLY_DELIVERED =
  * @returns The stored message's id, or undefined if it doesn't look like one
  */
 async function readReceipt(response: Response): Promise<string | undefined> {
-    const notConfirmed = "Failed to send ntfy notification: not confirmed.";
     let body: string;
     try {
-        body = await response.text();
+        body = await readAnswer(response);
     } catch (error) {
+        if (isTimeout(error)) throw error;
+        if (error instanceof AnswerTooLargeError) throw notFromNtfy(response);
         logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
         throw new Error(
             response.redirected
-                ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
-                : `${notConfirmed} ${PROBABLY_DELIVERED}`
+                ? `${NOT_CONFIRMED} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
+                : `${NOT_CONFIRMED} ${PROBABLY_DELIVERED}`
         );
     }
 
@@ -75,16 +88,13 @@ async function readReceipt(response: Response): Promise<string | undefined> {
     } catch {
         // The start of a receipt, cut off on the way: ntfy did store the message.
         if (body.startsWith('{"id":"')) {
-            throw new Error(`${notConfirmed} ${PROBABLY_DELIVERED}`);
+            throw new Error(`${NOT_CONFIRMED} ${PROBABLY_DELIVERED}`);
         }
         // Otherwise not JSON, so not ntfy; reported below.
     }
     const receipt = publishReceiptSchema.safeParse(answer);
     if (!receipt.success) {
-        throw new Error(
-            `${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
-            (describeRedirect(response) || NOT_NTFY_HINT)
-        );
+        throw notFromNtfy(response);
     }
 
     return NTFY_MESSAGE_ID_PATTERN.test(receipt.data.id) ? receipt.data.id : undefined;
@@ -376,6 +386,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 // never with X-Email: fetch would repeat it, as it only drops
                 // Authorization.
                 redirect: onDefaultServer && !emailRecipient ? "follow" : "manual",
+                signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
             });
 
             if (!response.ok) {
@@ -420,7 +431,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
         } catch (error: unknown) {
             logger.error(`Failed to send ntfy notification: ${describeError(error)}`);
             const message = sanitizeErrorMessage(
-                error,
+                isTimeout(error) ? new Error(TIMED_OUT) : error,
                 "Failed to send ntfy notification"
             );
             return {
@@ -458,7 +469,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             validateNtfyUrl(url, "url");
             const { token, withheldDefaultToken } = resolveToken(url, accessToken);
 
-            const messageRecords = await fetchMessages({
+            const fetched = await fetchMessages({
                 url,
                 followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
@@ -480,7 +491,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 throw error;
             });
 
-            if (!messageRecords) {
+            if (!fetched) {
                 return {
                     content: [
                         {
@@ -496,6 +507,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 };
             }
 
+            const { topics: messageRecords, incomplete } = fetched;
             const messagesCount = Object.values(messageRecords).reduce(
                 (sum, messages) => sum + messages.length,
                 0
@@ -515,9 +527,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 content: [
                     {
                         type: "text" as const,
-                        text: `Successfully fetched ${messagesCount} message(s) from ${Object.keys(
-                            messageRecords
-                        ).length} topic(s)`,
+                        text:
+                            `${incomplete ? "Incomplete: fetched" : "Successfully fetched"} ${messagesCount} message(s) from ` +
+                            `${Object.keys(messageRecords).length} topic(s)${incomplete ? `. ${incomplete}` : ""}`,
                     },
                     ...formattedMessages,
                 ],
@@ -525,6 +537,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                     success: true,
                     messageCount: messagesCount,
                     topics: messageRecords,
+                    ...(incomplete && { incomplete }),
                 },
             };
         } catch (error: unknown) {

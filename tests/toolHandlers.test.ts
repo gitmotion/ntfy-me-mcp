@@ -22,7 +22,7 @@ function createResponse({
     body = RECEIPT,
     redirected = false,
 }: { ok?: boolean; status?: number; body?: string; redirected?: boolean } = {}): Response {
-    return { ok, status, redirected, text: () => Promise.resolve(body) } as Response;
+    return { ok, status, redirected, body: new Response(body).body } as Response;
 }
 
 function buildHandlers(
@@ -319,8 +319,8 @@ describe("createToolHandlers", () => {
         });
 
         it.each([
-            ["breaks", { text: () => Promise.reject(new TypeError("terminated")) }],
-            ["cuts the receipt short", { text: () => Promise.resolve(RECEIPT.slice(0, 20)) }],
+            ["breaks", { body: new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) }) }],
+            ["cuts the receipt short", { body: new Response(RECEIPT.slice(0, 20)).body }],
         ])("warns against sending again when the connection %s", async (_name, answer) => {
             const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
             mockFetch.mockResolvedValueOnce({ ...createResponse(), ...answer } as Response);
@@ -336,8 +336,8 @@ describe("createToolHandlers", () => {
 
         it("doesn't claim delivery when a redirected connection breaks", async () => {
             const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
-            const text = () => Promise.reject(new TypeError("terminated"));
-            mockFetch.mockResolvedValueOnce({ ...createResponse({ redirected: true }), text } as Response);
+            const body = new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) });
+            mockFetch.mockResolvedValueOnce({ ...createResponse({ redirected: true }), body } as Response);
 
             const { error } = (await buildHandlers().handleNotifyTool(notify)).structuredContent;
 
@@ -1256,7 +1256,7 @@ describe("createToolHandlers", () => {
         });
 
         it("always allows NTFY_TOPIC and trims allowlist entries for library callers", async () => {
-            mockFetch.mockResolvedValue(createResponse());
+            mockFetch.mockImplementation(() => Promise.resolve(createResponse()));
 
             const { handleNotifyTool } = buildHandlers({ allowedTopics: [" alerts "] });
             const results = [];
@@ -1709,15 +1709,17 @@ describe("createToolHandlers", () => {
     describe("handleFetchTool", () => {
         it("passes defaults and filters to fetchMessages", async () => {
             mockFetchMessages.mockResolvedValueOnce({
-                default_topic: [
-                    {
-                        id: "1",
-                        time: 1,
-                        event: "message",
-                        topic: "default_topic",
-                        message: "hello",
-                    },
-                ],
+                topics: {
+                    default_topic: [
+                        {
+                            id: "1",
+                            time: 1,
+                            event: "message",
+                            topic: "default_topic",
+                            message: "hello",
+                        },
+                    ],
+                },
             });
 
             const { handleFetchTool } = buildHandlers();
