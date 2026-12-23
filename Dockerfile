@@ -40,3 +40,6 @@ CMD ["node", "build/index.js"]
 # - NTFY_EMAIL: address notifications can also be emailed to, or "yes" for the ntfy account's verified address
 # - NTFY_EMAIL_DEFAULT: "true" to email every notification unless a call passes email: false
 # - NTFY_AUTO_ATTACH: "false" to stop attaching the first image linked in a message (default: on)
+# - NTFY_DESCRIPTION: with profiles, when to use this destination
+# - NTFY_DEFAULT_PROFILE: with profiles, the one for calls that name none (default: main)
+# and NTFY_PROFILE_<NAME>_URL, _TOPIC, _TOKEN and so on for every profile

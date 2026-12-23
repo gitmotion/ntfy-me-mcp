@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createOptionalNtfyPrioritiesSchema } from "./ntfyPriority.schema.js";
 import { createAllowedTopicSchema, createOptionalNtfyTopicSchema } from "./ntfyTopic.schema.js";
+import { createProfileParameters, refuseOtherParameters } from "./profile.schema.js";
 export const fetchToolInputSchema = z.object({
     url: z
         .string()
@@ -52,5 +53,12 @@ export function createFetchToolInputSchema({ allowTopicOverride, allowUrlOverrid
     // NTFY_TOPICS_ALLOWLIST (#34): offer exactly these topics, whatever allowTopicOverride says.
     return schema.extend({
         topic: createAllowedTopicSchema(allowedTopics, `Topic to fetch messages from. One of: ${allowedTopics.join(", ")}. Defaults to ${allowedTopics[0]} (NTFY_TOPIC)`),
+    });
+}
+/** The ntfy_me_fetch input when profiles are configured (#43). */
+export function createFetchProfilesInputSchema(setup) {
+    return refuseOtherParameters({
+        ...createProfileParameters(setup, "fetch"),
+        ...fetchToolInputSchema.omit({ url: true, topic: true, accessToken: true }).shape,
     });
 }

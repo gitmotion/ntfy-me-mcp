@@ -4,7 +4,7 @@ import { describeError, Logger } from './logger.js';
 import { messageDataSchema, } from '../schemas/messageData.schema.js';
 import { ntfyEventSchema, sinceRefusedSchema, stoppedPartwaySchema } from '../schemas/ntfyAnswer.schema.js';
 import { ntfyFetchOptionsSchema, } from '../schemas/ntfyFetchOptions.schema.js';
-import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
+import { NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, getOtherServer, validateAccessToken, validateNtfyTopic, validateNtfyUrl, } from './validation.js';
 const logger = Logger.getInstance();
 /** The parsed line, or undefined if it isn't JSON. */
 function parseLine(line) {
@@ -56,7 +56,8 @@ function describeMissing(response, answer, lines) {
 /**
  * Fetches cached messages from an ntfy server
  *
- * @param options Configuration options for the fetch operation
+ * @param options Configuration options for the fetch operation. `onOtherServer` is told
+ * which server answered, if a redirect led to another one
  * @returns The messages, or null if there are none
  */
 export async function fetchMessages(options) {
@@ -143,6 +144,9 @@ export async function fetchMessages(options) {
                 (describeRedirect(response) && `.${describeRedirect(response)}`) +
                 ((await isSinceRefused(response)) ? SINCE_HINT : ''));
         }
+        const otherServer = getOtherServer(response, endpoint.href);
+        if (otherServer)
+            options.onOtherServer?.(otherServer);
         // Get the raw response data
         const rawResponse = await readAnswer(response).catch((error) => {
             if (isTimeout(error))

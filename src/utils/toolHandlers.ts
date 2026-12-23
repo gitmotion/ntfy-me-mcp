@@ -19,6 +19,7 @@ import {
     REDIRECT_NOT_FOLLOWED_HINT,
     describeRedirect,
     describeRefusal,
+    getOtherServer,
     isSameOrigin,
     parseServerUrl,
     sanitizeErrorMessage,
@@ -111,6 +112,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
+    const { profile } = parsedConfig;
 
     /** NTFY_URL, or the bare origin of another server if the agent may choose one. */
     function resolveUrl(url?: string): string {
@@ -415,17 +417,20 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             }
 
             const id = await readReceipt(response);
+            // Without profiles, answers stay as they were.
+            const answeredBy = (profile && getOtherServer(response, cleanEndpoint)) || cleanEndpoint;
 
             return {
                 content: [
                     {
                         type: "text" as const,
-                        text: `Notification sent successfully to ${cleanEndpoint}!${id ? ` Message id: ${id}` : ""}`,
+                        text: `Notification sent successfully to ${answeredBy}${profile ? ` (profile: ${profile})` : ""}!${id ? ` Message id: ${id}` : ""}`,
                     },
                 ],
                 structuredContent: {
                     success: true,
-                    endpoint: cleanEndpoint,
+                    ...(profile && { profile }),
+                    endpoint: answeredBy,
                     ...(id ? { id } : {}),
                 },
             };
@@ -470,7 +475,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             validateNtfyUrl(url, "url");
             const { token, withheldDefaultToken } = resolveToken(url, accessToken);
 
+            let otherServer: string | undefined;
             const fetched = await fetchMessages({
+                ...(profile && { onOtherServer: (origin: string) => void (otherServer = origin) }),
                 url,
                 followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
@@ -492,16 +499,20 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 throw error;
             });
 
+            const source = profile ? ` (profile: ${profile}${otherServer ? `, from ${otherServer}` : ""})` : "";
+            const place = profile && { profile, endpoint: otherServer ?? `${url.replace(/\/$/, "")}/${topic}` };
+
             if (!fetched) {
                 return {
                     content: [
                         {
                             type: "text" as const,
-                            text: `No messages found in topic ${topic}`,
+                            text: `No messages found in topic ${topic}${source}`,
                         },
                     ],
                     structuredContent: {
                         success: true,
+                        ...place,
                         topic,
                         messages: [],
                     },
@@ -530,12 +541,13 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                         type: "text" as const,
                         text:
                             `${incomplete ? "Incomplete: fetched" : "Successfully fetched"} ${messagesCount} message(s) from ` +
-                            `${Object.keys(messageRecords).length} topic(s)${incomplete ? `. ${incomplete}` : ""}`,
+                            `${Object.keys(messageRecords).length} topic(s)${source}${incomplete ? `. ${incomplete}` : ""}`,
                     },
                     ...formattedMessages,
                 ],
                 structuredContent: {
                     success: true,
+                    ...place,
                     messageCount: messagesCount,
                     topics: messageRecords,
                     ...(incomplete && { incomplete }),

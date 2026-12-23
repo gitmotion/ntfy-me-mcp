@@ -100,6 +100,7 @@ The server includes intelligent features like automatic URL detection for creati
 - 🔑 **Input Masking**: Securely store your ntfy token in your vs config!
 - 📨 **Email**: Also send notifications to your email address (needs an ntfy server with email enabled)
 - 🌐 **Self-hosted Support**: Works with both ntfy.sh and self-hosted ntfy instances
+- 🧭 **Profiles**: Reach [several ntfy servers](#profiles-several-places-to-send-to) from one server entry; the agent picks one by name
 
 ## Table of Contents
 
@@ -133,6 +134,7 @@ The server includes intelligent features like automatic URL detection for creati
       <td><a href="#configuration">Configuration</a></td>
       <td>
         <a href="#environment-variables">Environment Variables</a><br/>
+        <a href="#profiles-several-places-to-send-to">Profiles</a><br/>
         <a href="#authentication">Authentication</a><br/>
         &nbsp;&nbsp;&nbsp;&nbsp;<a href="#keeping-your-token-out-of-config-files">↳ Keeping your token out of config files</a>
       </td>
@@ -467,6 +469,118 @@ All settings come from one place. A `.env` file in the folder the server starts 
 | `NTFY_EMAIL` | No | — | The address notifications can also be emailed to: one plain address (`user@example.com`), or `yes` for the verified address of the ntfy account `NTFY_TOKEN` belongs to (so it needs `NTFY_TOKEN`). The agent can ask for an email but never choose the address. An invalid value stops the server at startup. See [Email](#email) |
 | `NTFY_EMAIL_DEFAULT` | No | `false` | Set to `true` to email every notification unless a call passes `email: false`. Needs `NTFY_EMAIL`: without it the server stops at startup |
 | `NTFY_AUTO_ATTACH` | No | `true` | Set to `false` to stop attaching the first image linked in a message. The agent can still attach one with `attach`. Only `true`, `1` and `yes` keep it on; any other value turns it off |
+| `NTFY_DESCRIPTION` | No | — | Only used with [profiles](#profiles-several-places-to-send-to): one line that tells the agent when to use this destination |
+| `NTFY_DEFAULT_PROFILE` | No | `main` | Only used with [profiles](#profiles-several-places-to-send-to): the profile for calls that name none. Required when `NTFY_TOPIC` isn't set |
+
+### Profiles: several places to send to
+
+One server entry can hold several destinations, each with its own ntfy server, topics, token and email address. The agent picks one by name for each call. You need version 1.7.0 or newer.
+
+For example, you get your notifications on your own ntfy server, and now want to reach your team's server too. Keep what you have, and add the new one as a profile:
+
+```json
+{
+  "mcpServers": {
+    "ntfy-me-mcp": {
+      "command": "npx",
+      "args": ["-y", "ntfy-me-mcp"],
+      "env": {
+        "NTFY_URL": "https://ntfy.home.example",
+        "NTFY_TOPIC": "<your-topic>",
+        "NTFY_DESCRIPTION": "My phone: personal messages",
+
+        "NTFY_PROFILE_WORK_URL": "https://ntfy.work.example",
+        "NTFY_PROFILE_WORK_TOPIC": "builds",
+        "NTFY_PROFILE_WORK_TOPICS_ALLOWLIST": "deploys,oncall",
+        "NTFY_PROFILE_WORK_TOKEN": "${WORK_NTFY_TOKEN:-}",
+        "NTFY_PROFILE_WORK_DESCRIPTION": "The team: builds, deploys and incidents"
+      }
+    }
+  }
+}
+```
+
+This is for Claude Code, VS Code (GitHub Copilot) and Copilot CLI. Set `WORK_NTFY_TOKEN` as shown in [Keeping your token out of config files](#keeping-your-token-out-of-config-files), with this name instead of `NTFY_TOKEN`. That section also shows how other clients refer to a variable. In Claude Desktop, the token itself has to be in the config.
+
+"Notify me when it's done" now goes to your phone, and "tell the team that the deploy is done" to `work`. Every answer says which profile was used.
+
+| Setting | Required | Description |
+| --- | --- | --- |
+| `NTFY_PROFILE_<NAME>_URL` | Yes | The profile's ntfy server. It never falls back to ntfy.sh |
+| `NTFY_PROFILE_<NAME>_TOPIC` | Yes | The topic for calls that name none |
+| `NTFY_PROFILE_<NAME>_DESCRIPTION` | Recommended | One line, up to 200 characters. The agent chooses by it, so say what belongs there |
+| `NTFY_PROFILE_<NAME>_TOPICS_ALLOWLIST` | No | More topics the agent may use, separated by commas |
+| `NTFY_PROFILE_<NAME>_TOKEN` | No | Access token, only ever sent to this profile's server |
+| `NTFY_PROFILE_<NAME>_EMAIL`, `…_EMAIL_DEFAULT`, `…_AUTO_ATTACH` | No | As [above](#environment-variables), for this profile |
+
+- **Names:** the agent sees `WORK` as `work` and `MY_TEAM` as `my-team`. Use capital letters, digits and single underscores. `MAIN` and `DEFAULT` are taken.
+- **Your settings without `PROFILE_` are the profile `main`.** It's the default, and it needs `NTFY_URL` too, even for ntfy.sh. If you don't want it, leave `NTFY_TOPIC` out and set `NTFY_DEFAULT_PROFILE`.
+- **Profiles share nothing.** One without a token sends without a token, even if another profile on the same server has one. Use a variable of its own for each token.
+- **Don't make a public topic the default.** Every call that names no profile goes there.
+- **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled setting, or a value your client didn't fill in. The log names the setting.
+- **`NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles.** List the topics in `…_TOPICS_ALLOWLIST` instead.
+
+The install buttons for Claude Code (a plugin) and Claude Desktop only have fields for one destination. To use profiles there, remove what the button installed and add the server to your config by hand, as in this section and in [Quickstart](#quickstart---mcp-server-configuration).
+
+**Check it once.** Versions before 1.7.0 ignore profiles and send everything to `NTFY_TOPIC`. The server's log has a line for every profile:
+
+```text
+Profile main (default): https://ntfy.home.example, one topic, without a token, without an email address.
+Profile work: https://ntfy.work.example, 3 topics, with a token, without an email address.
+```
+
+In Claude Code, `claude --debug-file ntfy.log mcp list` writes it to `ntfy.log`. In VS Code, run **MCP: List Servers**, choose the server, then **Show Output**. Claude Desktop keeps it in `~/Library/Logs/Claude` (macOS) or `%APPDATA%\Claude\logs` (Windows).
+
+<details>
+<summary>Codex, Docker and other ways to pass the settings</summary>
+
+**Codex**, in `~/.codex/config.toml`. The token stays in the environment variable of the same name:
+
+```toml
+[mcp_servers.ntfy-me-mcp]
+command = "npx"
+args = ["-y", "ntfy-me-mcp"]
+env_vars = ["NTFY_PROFILE_WORK_TOKEN"]
+
+[mcp_servers.ntfy-me-mcp.env]
+NTFY_URL = "https://ntfy.home.example"
+NTFY_TOPIC = "<your-topic>"
+NTFY_PROFILE_WORK_URL = "https://ntfy.work.example"
+NTFY_PROFILE_WORK_TOPIC = "builds"
+NTFY_PROFILE_WORK_DESCRIPTION = "The team: builds, deploys and incidents"
+```
+
+**Docker** only passes on the variables you name. Add a `-e` for every setting, or put them all in a file and use `--env-file`:
+
+```json
+{
+  "mcpServers": {
+    "ntfy-me-mcp": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--env-file", "/home/you/ntfy.env", "gitmotion/ntfy-me-mcp:latest"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary>Asking you before one profile is used</summary>
+
+An agent can choose the wrong profile, and one that has read hostile text could be talked into it. Claude Code 2.1.352 and newer can ask you first, for example before anything goes to the profile `public`. In `~/.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "ask": ["mcp__ntfy-me-mcp__ntfy_me(profile:public)"]
+  }
+}
+```
+
+The part after `mcp__` is the name your config gives the server, here `ntfy-me-mcp`. The rule only sees a profile that the call names, so don't make that profile the default. Other clients can only ask for a whole tool. If you want "always allow" for one destination and not for another, use one server entry for each instead of profiles.
+
+</details>
 
 ### Email
 
@@ -611,6 +725,12 @@ Its `mcp.json` uses `servers` instead of `mcpServers`, and can ask for the token
       <td valign="top">The notification body</td>
       <td valign="top">Yes</td>
       <td valign="top">—</td>
+    </tr>
+    <tr>
+      <td valign="top"><code>profile</code></td>
+      <td valign="top">The name of the destination to use. <b>Only offered with <a href="#profiles-several-places-to-send-to">profiles</a></b>. Then <code>url</code> isn't, <code>topic</code> only works for a profile with a list of topics, and <code>accessToken</code> only together with <code>profile</code></td>
+      <td valign="top">No</td>
+      <td valign="top"><i>Default: <code>NTFY_DEFAULT_PROFILE</code>, or <code>main</code></i></td>
     </tr>
     <tr>
       <td valign="top"><code>url</code></td>
@@ -795,6 +915,12 @@ AI assistants understand various ways to request message fetching:
   </thead>
   <tbody>
     <tr>
+      <td valign="top"><code>profile</code></td>
+      <td valign="top">The name of the destination to use. <b>Only offered with <a href="#profiles-several-places-to-send-to">profiles</a></b>. Then <code>url</code> isn't, <code>topic</code> only works for a profile with a list of topics, and <code>accessToken</code> only together with <code>profile</code></td>
+      <td valign="top">No</td>
+      <td valign="top"><i>Default: <code>NTFY_DEFAULT_PROFILE</code>, or <code>main</code></i></td>
+    </tr>
+    <tr>
       <td valign="top"><code>url</code></td>
       <td valign="top">Address of another ntfy server, without a path. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
       <td valign="top">No</td>
@@ -864,6 +990,8 @@ Both tools return human-readable `content` for the model and a machine-readable 
 | `ntfy_me` | `{ "success": true, "endpoint": "https://ntfy.sh/your-topic", "id": "xE73Iyuabi37" }`<br/>`id` is the new message's ID. Replies are the messages that `ntfy_me_fetch` lists after it |
 | `ntfy_me_fetch` | `{ "success": true, "messageCount": 1, "topics": { "your-topic": [ /* messages */ ] } }`<br/>When the server returns an empty response (no cached messages in the requested window): `{ "success": true, "topic": "your-topic", "messages": [] }`<br/>When the response contains no valid message records: `{ "success": true, "messageCount": 0, "topics": {} }`<br/>When the list was cut off, at ntfy's size limit or partway because of a limit or an error, `incomplete` says which messages are missing and what to do |
 
+**With [profiles](#profiles-several-places-to-send-to)**, both also return `profile` and `endpoint`, which say where the call went, and errors name the profile. If the ntfy server passed a request on to another server, `endpoint` is that server's address without the path. A parameter the tool doesn't have is refused instead of ignored.
+
 **Invalid arguments** (a missing `title`, a malformed `topic`, an unknown `priority`, …) are rejected by the MCP SDK's schema validation before the tool runs. They come back with `isError: true` and a text-only `MCP error -32602: Input validation error: …` message that names the field and the expected format, with no `structuredContent`.
 
 **Failures inside the tool** set `isError: true` and return `{ "success": false, "error": "<message>" }`. The error message is specific for an invalid `url`, `topic`, link (`actions`, `click`, `attach`, `icon`) or attachment, an authentication failure (HTTP 401/403), an answer that isn't ntfy's (`... not confirmed.` / `... not an answer from ntfy.`, for example from a login page, or because `NTFY_URL` redirects), a server that keeps redirecting, a connection that broke before the whole answer arrived, or no complete answer within 45 seconds (for `ntfy_me`, the error says whether it may have been delivered), an answer larger than 64 MB, a non-2xx status code (`... Status code: 500`, with advice if the notification asked for an email or ntfy refused `since`), an email that can't be sent (`Invalid email configuration: ...`), or a network failure, named with Node's error code: `... could not connect to the ntfy server (ECONNREFUSED)` when no connection was made, or `... the request to the ntfy server failed (ECONNRESET)` when it broke after connecting (the notification may have been delivered). Anything else is reported generically (`Failed to send ntfy notification` / `Failed to fetch ntfy messages`), so raw input or server text is never echoed back to the model. The full underlying error is written to the server's stderr log.
@@ -903,6 +1031,7 @@ ntfy-me-mcp treats every tool argument as untrusted, because it comes from a mod
   - `NTFY_ALLOW_TOPIC_OVERRIDE=true` and `NTFY_ALLOW_URL_OVERRIDE=true` opt back in to any topic or server, independently. If `NTFY_TOPICS_ALLOWLIST` is also set, it wins over `NTFY_ALLOW_TOPIC_OVERRIDE`.
   - A per-call `url` can only be a server's address, such as `https://ntfy.example.com`. A path is rejected and that server's redirects aren't followed, because ntfy has other addresses that publish to any topic or email anyone.
   - Even with url overrides on, `NTFY_TOKEN` and `NTFY_EMAIL` are only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
+  - With [profiles](#profiles-several-places-to-send-to), the agent can only choose between the destinations you set up. Each token and email address only goes to its own profile's server. A call with an unknown profile, or with a topic of another one, is refused before a request is made. The agent can still choose the wrong profile, so give each a clear description, and don't make a public topic the default.
 - **Attachments and icons:** ntfy doesn't download these links; the devices receiving the notification do, often as soon as it arrives. So the link must be reachable from them, and whoever runs the linked server learns the device's IP address and anything the agent put in the link. The device makes that request to any address it can reach, your ntfy server and home network included. Only `http://` and `https://` links without embedded credentials are accepted. This applies to images found in the message too, so an agent that repeats untrusted text can attach an image from it; `attach: ""` prevents that for a call, and `NTFY_AUTO_ATTACH=false` for all of them. Neither stops the ntfy web and Android apps from loading an image written in markdown (`![alt](link)`) when the message is on screen. Only `markdown: false` in the call does.
 - **Tokens:** keep `NTFY_TOKEN` in an environment variable and [refer to it](#keeping-your-token-out-of-config-files) instead of writing it into a config file.
 

@@ -49,13 +49,15 @@ src/
     optionalUrl.schema.ts    optional link inputs (blank means unset, or kept as "" for `attach`), given a validator
     ntfyClick.schema.ts      optional click link (blank means unset; validateClickUrl)
     ntfyAnswer.schema.ts     what ntfy answers: an event, a publish confirmation, a message id, a refused `since` (#69, #71)
+    profile.schema.ts        the `profile` and `topic` choices, refusing unknown parameters, the list of profiles for the agent
     ntfyFetchOptions.schema.ts, messageData.schema.ts, viewAction.schema.ts, toolHandlerConfig.schema.ts
   utils/
     toolHandlers.ts        createToolHandlers(): owns ntfy_me and ntfy_me_fetch behavior
     messages.ts            fetchMessages(): poll request, NDJSON parsing, schema-validated messages
     validation.ts          security-sensitive checks: URL scheme, topic rules, view-action links, same-origin check, error sanitization
     env.ts                 parseBooleanEnv() for on/off env vars, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
-    profiles.ts            readDestination(): reads and checks a server with its topics, token and email; DESTINATION_SETTINGS lists its settings
+    profiles.ts            readDestination(): reads and checks a server with its topics, token and email. parseProfiles(): several of them, by name (#43)
+    profileHandlers.ts     createProfileHandlers(): picks the profile of a call, refuses what doesn't fit, names the profile in errors
     links.ts               readLinks(): every http(s) link in a message, whole and in order. The only place that decides where a link ends (#78)
     actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
     attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
@@ -74,6 +76,8 @@ build/                     compiled output; COMMITTED to git (see below)
 **Request flow for `ntfy_me`:** the MCP SDK validates the arguments against the schema from `createNotifyToolInputSchema()` (which leaves out `topic` / `url` unless their overrides are allowed, so a stray value is silently stripped; with `NTFY_TOPICS_ALLOWLIST`, `topic` is an enum of `NTFY_TOPIC` plus the allowlist) → `handleNotifyTool` resolves the url (always `NTFY_URL` unless `allowUrlOverride`, then the bare origin of the per-call url), the topic (an allowlisted topic if one was chosen, else `NTFY_TOPIC` unless `allowTopicOverride`) and the token (a non-blank `accessToken`, else `NTFY_TOKEN` only if the url has `NTFY_URL`'s origin) and the email recipient (`resolveEmail`: `NTFY_EMAIL` if `email`, or `NTFY_EMAIL_DEFAULT` when omitted, asks for it, and only on `NTFY_URL`'s origin) → `validateNtfyUrl` / `validateNtfyTopic` → it builds headers (`Title`, `Priority`, `Tags`, `X-Markdown`, `X-Actions`, `X-Click`, `X-Attach`, `X-Filename`, `X-Icon`, `X-Email`, `Authorization`) → `POST` → it requires ntfy's confirmation in the answer (`publishReceiptSchema`: the stored message), because a 200 alone can come from a login page or from a redirect that turned the POST into a GET → it returns `content` plus `structuredContent`, both with the message's id if it looks like one (`NTFY_MESSAGE_ID_PATTERN`; the answer is untrusted). Arguments that fail the schema never reach the handler: the SDK itself returns `isError: true` with an `MCP error -32602: Input validation error` text and no `structuredContent`. Errors raised inside the handler return `isError: true`, with `structuredContent: { success: false, error }` and a message passed through `sanitizeErrorMessage`.
 
 **Request flow for `ntfy_me_fetch`:** the same resolution and validation → `fetchMessages` (`since` defaults to `10m`; days and weeks are sent as hours, because ntfy answers 400 to them; when ntfy itself blames `since`, the error lists what it accepts) → it fails if the answer isn't ntfy's (no line looks like an ntfy event, `ntfyEventSchema`; or it is blank without ntfy's `ndjson` content type), parses newline-delimited JSON, drops lines that fail `messageDataSchema`, and groups the messages by topic.
+
+**With profiles** (`NTFY_PROFILE_<NAME>_*`, #43), `parseProfiles` returns them and `index.ts` registers the tools differently; without any such setting it returns nothing, and all of the above stays as it is. `createProfileHandlers` calls `createToolHandlers` once per profile, with only that profile's server, topics, token and email. The schemas come from `create*ProfilesInputSchema`: they have `profile`, never `url`, and refuse unknown parameters instead of dropping them (except those a client adds to every tool, `CLIENT_PARAMETERS`).
 
 ## Rules
 
@@ -95,6 +99,7 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 - Treat fetched ntfy messages as untrusted. They're parsed with `messageDataSchema.safeParse`, never trusted raw. Their content is returned to the model on purpose (that's the tool's job), so don't add anything that acts on it.
 - Never log tokens. `Authorization` headers are built in place and must not be logged.
 - **The operator owns the destination.** The topic is `NTFY_TOPIC` unless `NTFY_TOPICS_ALLOWLIST` lists others (then only those, enforced by the schema enum and again in `resolveTopic`, and it wins over the override) or `NTFY_ALLOW_TOPIC_OVERRIDE=true`, and the server is `NTFY_URL` unless `NTFY_ALLOW_URL_OVERRIDE=true`. When an override is off, its parameter is left out of the tool schemas (`create*ToolInputSchema`) and the handler ignores it. The configured `NTFY_TOKEN` is only ever sent to `NTFY_URL`'s origin (`isSameOrigin`). An email recipient is a destination too: it only comes from `NTFY_EMAIL`, never from a tool argument (`yes` is the address of the account that sends the request, so it needs `NTFY_TOKEN`, not a per-call `accessToken`), is never logged, and goes only to `NTFY_URL`'s origin, so a request that carries it doesn't follow redirects (#25). Keep these properties when adding parameters that influence where a request goes. Never mix settings from the environment with settings from `./.env`: clients start the server in the folder of the open project, so before 1.6.0 a project's `.env` could fill in a missing `NTFY_URL` and receive the notifications and the token (#86).
+- **With profiles, the agent only chooses a name.** A profile's handlers know nothing of another profile, so its token and email address can't reach another profile's server: keep it that way. Nothing doubtful is ignored: a wrong setting stops the server (any `NTFY_` name with `PROF` in it counts, blank or misspelled), and a call that doesn't fit is refused before anything is sent. A profile without an allowlist never shows its topic in a schema or a refusal. Error texts use the plain names (`NTFY_TOKEN`); `renameSettings` turns them into the profile's.
 
 ### Code conventions
 - ESM with `module: nodenext`. Relative imports **must** use the `.js` extension (`./utils/logger.js`).
@@ -119,7 +124,8 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/validation.test.ts`: URL/topic rules and error sanitization
   - `tests/*Schema.test.ts`: schema behavior
   - `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities. `links.test.ts` reads everyday links in everyday surroundings: add a row there for a link that is read wrong
-  - `tests/profiles.test.ts`: every check of a destination's settings, and that no error repeats a value
+  - `tests/profiles.test.ts`: every check of a destination's and of the profiles' settings, and that no error repeats a value
+  - `tests/profileSchemas.test.ts`, `tests/profileHandlers.test.ts`: what the agent sees and what happens to a call with profiles; `tests/serverProfiles.test.ts`: the same through the built server, with a stand-in for each ntfy server
   - `tests/singleDestination.test.ts`: spawns the built server; compares tools, answers, requests and log with the stored output in `tests/fixtures`. After a change that is meant to show there, run it with `-u` and read the difference
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas

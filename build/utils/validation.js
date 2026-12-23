@@ -196,6 +196,13 @@ export function isSameOrigin(url, otherUrl) {
     }
 }
 /**
+ * The server that answered, if a redirect led to another one. Only its scheme and host:
+ * it chose the rest of its address itself.
+ */
+export function getOtherServer(response, requestedUrl) {
+    return response.redirected && !isSameOrigin(response.url, requestedUrl) ? URL.parse(response.url)?.origin : undefined;
+}
+/**
  * Detects unresolved client-side input placeholders such as ${input:ntfy_token}.
  * The server cannot inspect editor config directly, but it can identify placeholder
  * values that were passed through unchanged.

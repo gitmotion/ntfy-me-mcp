@@ -8,7 +8,7 @@ import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
 import { ANSWER_TIMEOUT_MS, AnswerTooLargeError, isTimeout, readAnswer } from "./answers.js";
-import { NTFY_MESSAGE_SIZE_LIMIT, NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
+import { NTFY_MESSAGE_SIZE_LIMIT, NOT_NTFY_HINT, REDIRECT_NOT_FOLLOWED_HINT, describeRedirect, describeRefusal, getOtherServer, isSameOrigin, parseServerUrl, sanitizeErrorMessage, validateNtfyTopic, validateAttachUrl, validateClickUrl, validateIconUrl, validateNtfyUrl, validateViewActions, } from "./validation.js";
 const logger = Logger.getInstance();
 // Normalizes a URL for the "is this the configured server?" warning check
 // (case of scheme/host, default ports, trailing slashes).
@@ -80,6 +80,7 @@ export function createToolHandlers(config = {}) {
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
+    const { profile } = parsedConfig;
     /** NTFY_URL, or the bare origin of another server if the agent may choose one. */
     function resolveUrl(url) {
         const defaultUrl = getDefaultUrl();
@@ -299,16 +300,19 @@ export function createToolHandlers(config = {}) {
                     (describeRedirect(response) && `.${describeRedirect(response)}`));
             }
             const id = await readReceipt(response);
+            // Without profiles, answers stay as they were.
+            const answeredBy = (profile && getOtherServer(response, cleanEndpoint)) || cleanEndpoint;
             return {
                 content: [
                     {
                         type: "text",
-                        text: `Notification sent successfully to ${cleanEndpoint}!${id ? ` Message id: ${id}` : ""}`,
+                        text: `Notification sent successfully to ${answeredBy}${profile ? ` (profile: ${profile})` : ""}!${id ? ` Message id: ${id}` : ""}`,
                     },
                 ],
                 structuredContent: {
                     success: true,
-                    endpoint: cleanEndpoint,
+                    ...(profile && { profile }),
+                    endpoint: answeredBy,
                     ...(id ? { id } : {}),
                 },
             };
@@ -338,7 +342,9 @@ export function createToolHandlers(config = {}) {
             const sinceSetting = since === null ? undefined : since || "10m";
             validateNtfyUrl(url, "url");
             const { token, withheldDefaultToken } = resolveToken(url, accessToken);
+            let otherServer;
             const fetched = await fetchMessages({
+                ...(profile && { onOtherServer: (origin) => void (otherServer = origin) }),
                 url,
                 followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
@@ -357,16 +363,19 @@ export function createToolHandlers(config = {}) {
                 }
                 throw error;
             });
+            const source = profile ? ` (profile: ${profile}${otherServer ? `, from ${otherServer}` : ""})` : "";
+            const place = profile && { profile, endpoint: otherServer ?? `${url.replace(/\/$/, "")}/${topic}` };
             if (!fetched) {
                 return {
                     content: [
                         {
                             type: "text",
-                            text: `No messages found in topic ${topic}`,
+                            text: `No messages found in topic ${topic}${source}`,
                         },
                     ],
                     structuredContent: {
                         success: true,
+                        ...place,
                         topic,
                         messages: [],
                     },
@@ -383,12 +392,13 @@ export function createToolHandlers(config = {}) {
                     {
                         type: "text",
                         text: `${incomplete ? "Incomplete: fetched" : "Successfully fetched"} ${messagesCount} message(s) from ` +
-                            `${Object.keys(messageRecords).length} topic(s)${incomplete ? `. ${incomplete}` : ""}`,
+                            `${Object.keys(messageRecords).length} topic(s)${source}${incomplete ? `. ${incomplete}` : ""}`,
                     },
                     ...formattedMessages,
                 ],
                 structuredContent: {
                     success: true,
+                    ...place,
                     messageCount: messagesCount,
                     topics: messageRecords,
                     ...(incomplete && { incomplete }),

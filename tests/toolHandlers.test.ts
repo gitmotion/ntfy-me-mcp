@@ -1900,4 +1900,16 @@ describe("createToolHandlers", () => {
             ).toThrow();
         });
     });
+
+    it("keeps naming NTFY_URL's address after a redirect, as before profiles (#43)", async () => {
+        const answer = new Response('{"id":"xE73Iyuabi2Q","event":"message"}');
+        Object.defineProperties(answer, { url: { value: "https://other.example/x" }, redirected: { value: true } });
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer));
+        const { handleNotifyTool } = createToolHandlers({ getDefaultTopic: () => "alerts", getDefaultUrl: () => "https://ntfy.example.com" });
+
+        const result = await handleNotifyTool({ title: "T", message: "M", priority: "default" });
+
+        expect(result.structuredContent).toEqual({ success: true, endpoint: "https://ntfy.example.com/alerts", id: "xE73Iyuabi2Q" });
+        expect(result.content[0].text).toBe("Notification sent successfully to https://ntfy.example.com/alerts! Message id: xE73Iyuabi2Q");
+    });
 });

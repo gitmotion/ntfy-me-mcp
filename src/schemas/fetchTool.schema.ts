@@ -1,6 +1,8 @@
 import { z } from "zod";
+import type { Profiles } from "../utils/profiles.js";
 import { createOptionalNtfyPrioritiesSchema } from "./ntfyPriority.schema.js";
 import { createAllowedTopicSchema, createOptionalNtfyTopicSchema } from "./ntfyTopic.schema.js";
+import { createProfileParameters, refuseOtherParameters } from "./profile.schema.js";
 
 export const fetchToolInputSchema = z.object({
     url: z
@@ -86,4 +88,12 @@ export function createFetchToolInputSchema({
             `Topic to fetch messages from. One of: ${allowedTopics.join(", ")}. Defaults to ${allowedTopics[0]} (NTFY_TOPIC)`
         ),
     }) as unknown as typeof schema;
+}
+
+/** The ntfy_me_fetch input when profiles are configured (#43). */
+export function createFetchProfilesInputSchema(setup: Profiles) {
+    return refuseOtherParameters({
+        ...createProfileParameters(setup, "fetch"),
+        ...fetchToolInputSchema.omit({ url: true, topic: true, accessToken: true }).shape,
+    });
 }

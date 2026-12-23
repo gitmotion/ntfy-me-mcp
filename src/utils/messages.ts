@@ -15,6 +15,7 @@ import {
   REDIRECT_NOT_FOLLOWED_HINT,
   describeRedirect,
   describeRefusal,
+  getOtherServer,
   validateAccessToken,
   validateNtfyTopic,
   validateNtfyUrl,
@@ -94,10 +95,13 @@ export interface FetchedMessages {
 /**
  * Fetches cached messages from an ntfy server
  * 
- * @param options Configuration options for the fetch operation
+ * @param options Configuration options for the fetch operation. `onOtherServer` is told
+ * which server answered, if a redirect led to another one
  * @returns The messages, or null if there are none
  */
-export async function fetchMessages(options: NtfyFetchOptions): Promise<FetchedMessages | null> {
+export async function fetchMessages(
+  options: NtfyFetchOptions & { onOtherServer?: (origin: string) => void }
+): Promise<FetchedMessages | null> {
   try {
     // Validate the URL to prevent prompt injection via malicious URL values
     validateNtfyUrl(options.url, "url");
@@ -197,6 +201,9 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<FetchedM
         ((await isSinceRefused(response)) ? SINCE_HINT : '')
       );
     }
+
+    const otherServer = getOtherServer(response, endpoint.href);
+    if (otherServer) options.onOtherServer?.(otherServer);
 
     // Get the raw response data
     const rawResponse = await readAnswer(response).catch((error: unknown) => {

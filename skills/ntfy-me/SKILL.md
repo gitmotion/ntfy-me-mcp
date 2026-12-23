@@ -70,7 +70,16 @@ These names are the only accepted values. Numbers and `urgent` are rejected.
 
 ## Where it goes
 
-The user decides the server and topic. `topic` and `url` are only offered when they allow a choice. If the tool doesn't list them, don't send them: they would be ignored. A `url` is only a server's address, such as `https://ntfy.example.com`, never a path. If `topic` lists allowed values, pick the one that fits and never guess another. `accessToken` is only for a server or topic whose token the user gave you for that purpose; normally the configured token is used.
+The user decides the server and topic.
+
+**If the tool has `profile`**, the user has more than one destination. Its description says what each one is for.
+
+- Pick the one that fits what the user asked for: "tell the team" isn't for their own phone. If nothing points to another one, leave `profile` out; the default is used.
+- Don't send anything private to a profile that others can read.
+- `topic` only works for a profile whose description lists topics. `accessToken` only works together with `profile`.
+- If a call fails, don't send it through another profile unless the user asks.
+
+`topic` and `url` are only offered when the user allows a choice. If the tool doesn't list them, don't send them: they would be ignored or refused. A `url` is only a server's address, such as `https://ntfy.example.com`, never a path. If `topic` lists allowed values, pick the one that fits and never guess another. `accessToken` is only for a server or topic whose token the user gave you for that purpose; normally the configured token is used.
 
 ## If it fails
 

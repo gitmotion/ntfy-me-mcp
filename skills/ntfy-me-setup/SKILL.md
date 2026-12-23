@@ -85,6 +85,40 @@ The same `mcpServers` format, in `claude_desktop_config.json`. It doesn't fill i
 
 Optional settings, such as more than one topic (`NTFY_TOPICS_ALLOWLIST`) or email (`NTFY_EMAIL`), are in the [README](https://github.com/gitmotion/ntfy-me-mcp#environment-variables).
 
+### A second server, or a place for something else
+
+When the user already has a working entry and wants to reach another ntfy server or topic too, don't add a second entry. Add a profile to the `env` of the one they have:
+
+```json
+{
+  "mcpServers": {
+    "ntfy-me-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "ntfy-me-mcp"],
+      "env": {
+        "NTFY_URL": "https://ntfy.home.example",
+        "NTFY_TOPIC": "<your-topic>",
+        "NTFY_DESCRIPTION": "My phone: personal messages",
+        "NTFY_PROFILE_WORK_URL": "https://ntfy.work.example",
+        "NTFY_PROFILE_WORK_TOPIC": "builds",
+        "NTFY_PROFILE_WORK_TOKEN": "${WORK_NTFY_TOKEN:-}",
+        "NTFY_PROFILE_WORK_DESCRIPTION": "The team: builds, deploys and incidents"
+      }
+    }
+  }
+}
+```
+
+- It needs version 1.7.0 or newer. The first settings are then the profile `main`, and they need `NTFY_URL`.
+- Ask the user what each profile is for and write it into its description. You will choose by it later.
+- `main` is the default: every message that names no profile goes there. If others can read it, make another one the default with `NTFY_DEFAULT_PROFILE`.
+- The Claude Code plugin and the Claude Desktop button only hold one destination. To use profiles, remove them and add the server by hand as above.
+- Each token is a reference to a variable of its own, written as shown for that client above.
+- `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles. List the topics the user needs in `NTFY_PROFILE_WORK_TOPICS_ALLOWLIST`, or in `NTFY_TOPICS_ALLOWLIST` for `main`.
+
+Everything else about profiles is in the [README](https://github.com/gitmotion/ntfy-me-mcp#profiles-several-places-to-send-to).
+
 ## 4. Test it
 
 Restart the client so it loads the server, then call `ntfy_me`:
@@ -97,7 +131,7 @@ Restart the client so it loads the server, then call `ntfy_me`:
 }
 ```
 
-Ask the user whether it arrived. The tool reporting success only means the ntfy server accepted it.
+Ask the user whether it arrived. The tool reporting success only means the ntfy server accepted it. With profiles, send one to each, and ask where they arrived.
 
 ## If it doesn't work
 

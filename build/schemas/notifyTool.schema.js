@@ -3,11 +3,12 @@ import { createOptionalClickUrlSchema } from "./ntfyClick.schema.js";
 import { createOptionalDefaultedNtfyPrioritySchema } from "./ntfyPriority.schema.js";
 import { createAllowedTopicSchema, createOptionalNtfyTopicSchema } from "./ntfyTopic.schema.js";
 import { createOptionalUrlOrBlankSchema, createOptionalUrlSchema } from "./optionalUrl.schema.js";
+import { createProfileParameters, refuseOtherParameters } from "./profile.schema.js";
 import { NTFY_MAX_ACTIONS, validateAttachUrl, validateIconUrl } from "../utils/validation.js";
 import { viewActionSchema } from "./viewAction.schema.js";
-const createAttachSchema = (autoAttach) => createOptionalUrlOrBlankSchema(validateAttachUrl, "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. " +
+const createAttachSchema = (autoAttach, exceptProfiles = []) => createOptionalUrlOrBlankSchema(validateAttachUrl, "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. " +
     (autoAttach
-        ? 'If omitted, the first image in the message is attached. Set to "" to attach nothing. '
+        ? `If omitted, the first image in the message is attached${exceptProfiles.length > 0 ? `, but nothing with the profile ${exceptProfiles.join(" or ")}` : ""}. Set to "" to attach nothing. `
         : "If omitted, nothing is attached. ") +
     "With an attachment, the message can be at most 4096 bytes");
 export const notifyToolInputSchema = z.object({
@@ -71,5 +72,17 @@ export function createNotifyToolInputSchema({ allowTopicOverride, allowUrlOverri
     // NTFY_TOPICS_ALLOWLIST (#34): offer exactly these topics, whatever allowTopicOverride says.
     return schema.extend({
         topic: createAllowedTopicSchema(allowedTopics, `Topic to send the notification to. One of: ${allowedTopics.join(", ")}. Defaults to ${allowedTopics[0]} (NTFY_TOPIC)`),
+    });
+}
+/** The ntfy_me input when profiles are configured (#43). */
+export function createNotifyProfilesInputSchema(setup) {
+    const { title, message, ...others } = notifyToolInputSchema.omit({ url: true, topic: true, accessToken: true }).shape;
+    const withoutImages = setup.profiles.filter(({ autoAttach }) => !autoAttach).map(({ name }) => name);
+    return refuseOtherParameters({
+        title,
+        message,
+        ...createProfileParameters(setup, "send"),
+        ...others,
+        attach: createAttachSchema(withoutImages.length < setup.profiles.length, withoutImages),
     });
 }
