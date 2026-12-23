@@ -348,15 +348,15 @@ describe("readLinks (#78)", () => {
         ["東", ".a"],
         ["[1]", "x"],
         ["[/a]", "x"],
-    ])("stays fast on 160 KB of %j", (part, last) => {
-        const text = `http://a.co/${part.repeat(Math.ceil(160_000 / part.length))}${last}`;
+    ])("stays fast on 240 KB of %j", (part, last) => {
+        const text = `http://a.co/${part.repeat(Math.ceil(240_000 / part.length))}${last}`;
         const start = performance.now();
         for (const link of readLinks(text)) {
             expect(link).toBeTruthy();
         }
 
-        // About 0.1 s; anything quadratic takes much longer.
-        expect(performance.now() - start).toBeLessThan(2_000);
+        // Under 0.5 s, also with coverage on; a quadratic pattern takes 5 s or more.
+        expect(performance.now() - start).toBeLessThan(4_000);
     });
 
     it("stays fast on a host as long as the message", () => {
