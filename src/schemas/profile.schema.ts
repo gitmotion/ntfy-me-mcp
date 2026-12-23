@@ -33,11 +33,11 @@ export function describeProfiles({ profiles }: Profiles, details: (profile: Prof
 export function createProfileParameters(setup: Profiles, use: "send" | "fetch") {
     const names = setup.profiles.map(({ name }) => name);
     const topics = [...new Set(setup.profiles.flatMap(({ allowedTopics }) => allowedTopics))];
-    const purpose = use === "send" ? "Where to send it" : "Where to look for messages";
+    const [purpose, doing] = use === "send" ? ["Where to send it", "sending"] : ["Where to look for messages", "fetching"];
     const list = describeProfiles(setup, ({ allowedTopics }) =>
         allowedTopics.length > 0
             ? `Topics: ${allowedTopics.join(", ")}.`
-            : `One fixed topic: if the user names a topic here, ask before ${use === "send" ? "sending" : "fetching"}.`
+            : `One fixed topic: if the user names a topic here, ask before ${doing}.`
     );
 
     return {
@@ -53,7 +53,7 @@ export function createProfileParameters(setup: Profiles, use: "send" | "fetch") 
             ? {
                   topic: createAllowedTopicSchema(
                       topics as [string, ...string[]],
-                      "One of the topics listed for the profile you use. If you leave this out, the profile's own topic is used",
+                      `One of the topics listed for the profile you use; if you leave this out, the first one. If the user names a topic that isn't listed there, ask before ${doing}`,
                       `Unknown topic. There is: ${topics.join(", ")}, only for profiles whose description lists topics.`
                   ),
               }

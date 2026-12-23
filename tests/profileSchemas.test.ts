@@ -57,6 +57,8 @@ describe.each(tools)("%s with profiles (#43)", (_tool, createSchema, minimum) =>
         const { topic } = parameters(createSchema(both)).properties;
 
         expect(topic.enum).toEqual(["builds", "deploys", "oncall"]);
+        // Without the last sentence, an agent once sent to the first topic instead of asking.
+        expect(topic.description).toMatch(/if you leave this out, the first one\. If the user names a topic that isn't listed there, ask before (sending|fetching)$/);
         expect(topic.description).not.toContain("NTFY_");
         expect(parameters(createSchema(noTopics)).properties).not.toHaveProperty("topic");
     });
