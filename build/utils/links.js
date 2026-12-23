@@ -1,4 +1,4 @@
-import { domainToASCII } from "node:url";
+import { isIPv4 } from "node:net";
 import MarkdownIt from "markdown-it";
 // Only for its rules on escapes and percent-encoding; attachments.ts parses with it.
 const { utils, normalizeLink } = new MarkdownIt();
@@ -22,6 +22,9 @@ const IPV6_HOST = /\[[\da-f:.]+\]/iy;
 // a short ending, as in "the link's page" or Turkish "https://example.com/run'da".
 const APOSTROPHE_IN_LINK = /^(?!\p{Ll}{1,5}(?!['\w\p{L}/?#=&%+-]))[\p{L}\p{N}_]/u;
 const NO_LINK_AFTER = /^(?!https?:\/\/)/i;
+// A French or Italian article or pronoun that belongs to the word behind it, as in
+// "/wiki/L'amour" or "Aujourd'hui". That word is longer than an ending such as "x's".
+const ELISION = /[/_=-](?:\p{L}|aujourd|(?:jus|lors|puis|pres|quel)?qu|d[ae]ll|nell|sull)['’][aeiouyhàâäæéèêëîïôöœùûü]\p{L}{2}$/iu;
 const GOES_ON = {
     "'": APOSTROPHE_IN_LINK,
     "’": APOSTROPHE_IN_LINK,
@@ -47,11 +50,15 @@ const OPENING_BRACKET = { ")": "(", "]": "[", "}": "{" };
 const openMark = (mark) => new RegExp(String.raw `(?<![\p{L}\p{N}${mark}])(${mark}+)(?![\s/${mark}])(?:[^\n${mark}]|(?<=[\p{L}\p{N}])${mark}+(?=[\p{L}\p{N}]))*$`, "u");
 const OPEN_MARK = { _: openMark("_"), "~": openMark("~") };
 // What stands in brackets after a link: "[1]", "[/url]" or "[the run]". The last folder of
-// "/app/[slug]" is part of it.
-const NOTE = /\[(?:\d+|\/\w+)\]$|(?<=[\p{L}\p{N})_])\[[^\][]*\]$/u;
+// "/app/[slug]" is part of it, and so are a parameter's brackets: "?ids[]" and "?ids=[1]".
+const NOTE = /(?<!=)\[\d+\]$|\[\/\w+\]$|(?<=[\p{L}\p{N})_])(?!(?<=[?&][^?&=]+)\[\])\[[^\][]*\]$/u;
+// "<https://example.com/a,b>" shows where the link ends. Not Slack's "<https://example.com|the run>",
+// and not two links, unless one is part of the other: "/web/2020/https://example.com".
+const IN_ANGLE_BRACKETS = /^https?:\/\/(?:(?!(?<![/=])https?:\/\/)[^\s<>|])+(?=>)/iu;
 function undoEscape(escape, jsonCode, escaped) {
     return jsonCode ? String.fromCharCode(Number.parseInt(jsonCode, 16)) : (escaped ?? utils.unescapeAll(escape));
 }
+const isFileAhead = (rest) => FILE_AHEAD.test(rest.replace(ESCAPES, undoEscape));
 /** The character at `index`, whether it stands there as it is or escaped, and where the next one is. */
 function readChar(text, index) {
     ESCAPE_HERE.lastIndex = index;
@@ -94,10 +101,12 @@ function isSeparatorInLink(text, start, index, inPath) {
     if (/^https?:\/\//i.test(rest))
         return false;
     // "url=https://example.com/x;status=500" and "url: https://example.com/x?a=1,ok: true"
-    const fieldMark = /[=:](?= ?$)/.exec(before)?.[0];
-    if (fieldMark && /^[\w.-]+([=:])/.exec(rest)?.[1] === fieldMark)
+    // but not "Dashboard: https://example.com/x?host=web,db:9100", where only one has a space
+    const fieldMark = /[=:] ?$/.exec(before)?.[0];
+    const nextMark = /^[\w.-]+([=:] ?)/.exec(rest)?.[1];
+    if (fieldMark && (inPath ? nextMark?.[0] === fieldMark[0] : nextMark === fieldMark))
         return false;
-    if (FILE_AHEAD.test(rest))
+    if (isFileAhead(rest))
         return true;
     // "/app;jsessionid=1A2B", but not "curl https://example.com/x;echo done"
     if (separator === ";")
@@ -163,8 +172,11 @@ function endOfPlainLink(text, start, hostStart) {
         // Quotes: JSON inside a link's braces has its own.
         if (char === '"' && opened["{"].length === 0)
             break;
-        if (GOES_ON[char]?.test(rest) === false && !FILE_AHEAD.test(rest))
+        if (GOES_ON[char]?.test(rest) === false &&
+            !ELISION.test(text.slice(Math.max(start, stop - 8), stop) + char + rest.slice(0, 3)) &&
+            !isFileAhead(rest)) {
             break;
+        }
         // Between the link's own brackets, as in "?time=(from:a,to:b)", nothing around it counts.
         const isNested = Object.values(opened).some(({ length }) => length > 0);
         if (/[,;]/.test(char) && !isNested && !isSeparatorInLink(text, start, stop, part === "path"))
@@ -181,7 +193,7 @@ function endOfPlainLink(text, start, hostStart) {
             if (UNSPACED_IN_LINK.test(text)) {
                 nameEnd = UNSPACED_IN_LINK.lastIndex - 1;
             }
-            else if (!FILE_AHEAD.test(rest)) {
+            else if (!isFileAhead(rest)) {
                 break;
             }
         }
@@ -193,12 +205,27 @@ function endOfPlainLink(text, start, hostStart) {
     const unclosed = Object.values(opened).flatMap(([first]) => first ?? []);
     return { end: trimEnd(text, start, Math.min(stop, ...unclosed)), stop };
 }
-/** Encodes a link as a browser does: its host in ASCII, and the rest percent-encoded. */
-function encodeLink(link) {
-    const withAsciiHost = link.replace(/^(https?:\/\/)([^/?#:@]*[^\p{ASCII}][^/?#:@]*)/iu, (_, scheme, host) => {
-        return scheme + domainToASCII(host);
-    });
-    return normalizeLink(withAsciiHost);
+/** The host and port as a link writes them, which another program may read differently from a browser. */
+function writtenHost(link) {
+    return /^https?:\/\/([^/?#]*)/i.exec(link)?.[1].toLowerCase();
+}
+/** Whether every program opens the host that a browser opens, because the link writes it that way. */
+export function hasPlainHost(link) {
+    return writtenHost(link) === URL.parse(link)?.host;
+}
+/**
+ * Encodes a link and writes its host the way a browser reads it, so that every program
+ * opens the same one (#82). Two kinds stay as they are and never get a button: a link that
+ * no browser opens, and a number that stands for an address, such as "http://123".
+ */
+export function encodeLink(link) {
+    const opened = URL.parse(link);
+    if (!opened || (isIPv4(opened.hostname) && !writtenHost(link)?.startsWith(opened.hostname))) {
+        return link;
+    }
+    // The encoder keeps capitals such as "Ü" in a host, and leaves out one of more than 255 characters.
+    const encoded = [link, opened.href].map(normalizeLink).find((url) => writtenHost(url) === opened.host);
+    return encoded ?? opened.href;
 }
 /**
  * Finds the http(s) links in a message, in order. Each is whole: none is cut off at a
@@ -219,9 +246,13 @@ export function* readLinks(text) {
         if (start < readUpTo)
             continue;
         const isTarget = /\](?:\(\s*<?|:\s*<)$/.test(text.slice(Math.max(0, start - 8), start));
+        // A longer one is read like any other: the pattern can't take a link of megabytes.
+        const [whole] = (!isTarget && text[start - 1] === "<" && IN_ANGLE_BRACKETS.exec(text.slice(start, start + 4_096))) || [];
         const { end, stop } = isTarget
             ? { end: endOfTarget(text, start), stop: 0 }
-            : endOfPlainLink(text, start, start + scheme.length);
+            : whole
+                ? { end: start + whole.length, stop: 0 }
+                : endOfPlainLink(text, start, start + scheme.length);
         readUpTo = Math.max(end, stop);
         const link = text.slice(start, end).replace(ESCAPES, undoEscape);
         // Some hosts can't exist, such as "xn--ä.com": no browser opens those.

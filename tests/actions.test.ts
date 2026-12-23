@@ -131,6 +131,14 @@ describe('processActions', () => {
         'http://app.localhost%2e/x',
         'http://nas/x',
         'http://123/x',
+        // Numbers that stand for an address. Programs disagree on some: 8.0.0.1 or 10.0.0.1.
+        'http://20261222/x',
+        'http://010.0.0.1/x',
+        'http://0x7f.1/x',
+        'http://123/?0.0.0.123',
+        '[x](http://123\\\\0.0.0.123/x)',
+        '[x](http://123\\\\x.y)',
+        '[x](<http://1\t23/x>)',
         'http://[::1]/x',
         'http://[::ffff:127.0.0.1]/x',
         'https://',
@@ -182,13 +190,32 @@ describe('processActions', () => {
         expect(result.map(({ url }) => url)).toEqual(['https://example.org/x,b.png']);
     });
 
+    // Checked as written: programs that don't read an address as browsers do see another host in
+    // "https://example.com\\@example.org".
+    it.each([
+        ['[x](<https://MÜNCHEN.de >)', 'https://xn--mnchen-3ya.de/'],
+        ['[x](<https://ex\tample.com/ä b>)', 'https://example.com/%C3%A4%20b'],
+        ['[x](https://example.com\\\\@example.org/a)', 'https://example.com/@example.org/a'],
+        ['[x](<https://example.com\\\\@example.org/a>)', 'https://example.com/@example.org/a'],
+        ['<https://example.com\\\\@example.org/a>', 'https://example.com/@example.org/a'],
+        ['[x](https://a.example%2Ecom/a)', 'https://a.example.com/a'],
+        ['https://m%C3%BCnchen.de/a', 'https://xn--mnchen-3ya.de/a'],
+        ['http://192.168.1.10:80/admin', 'http://192.168.1.10/admin'],
+        ['https://MÜNCHEN.de/a[1].png', 'https://xn--mnchen-3ya.de/a%5B1%5D.png'],
+        // As it is written, as long as that is the browser's host.
+        ['https://example.com', 'https://example.com'],
+        ['https://Example.com:8443/x', 'https://Example.com:8443/x'],
+    ])('opens the host that a browser would, for every program: %s', (text, url) => {
+        expect(processActions(text).map((action) => action.url)).toEqual([url]);
+    });
+
     it('makes no button for a link with embedded credentials', () => {
         const text = 'https://alice:SECRET@example.com/a then https://example.com/b';
         expect(processActions(text).map(({ url }) => url)).toEqual(['https://example.com/b']);
     });
 
     // Read whole, so that no button opens the part before the "@".
-    it.each(['https://github.com@example.org/x', 'https://a.b%40c.com:pw@example.org/x', 'https://a.b:SECRET@example.org'])(
+    it.each(['https://github.com@example.org/x', 'https://bücher.de@example.org/x', 'https://bücher%.de@example.org/x', 'https://a.b%40c.com:pw@example.org/x', 'https://a.b:SECRET@example.org'])(
         'makes no button for a part of %s',
         (text) => {
             expect(processActions(text)).toEqual([]);

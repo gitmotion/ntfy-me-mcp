@@ -179,6 +179,11 @@ describe("readLinks (#78)", () => {
         ["with a Japanese word between", "https://a.io/1とhttps://a.io/2.png", ["https://a.io/1", "https://a.io/2.png"]],
         ["with a middle dot between", "https://a.io/1・https://a.io/2", ["https://a.io/1", "https://a.io/2"]],
         ["with the scheme doubled", "https://https://a.io/1", ["https://a.io/1"]],
+        ...[",", ";", "→", "，", "、", '"', "|"].map((mark): [string, string, string[]] => [
+            `in the same angle brackets, with ${mark}`,
+            `<https://a.io/1${mark}http://a.io/2>`,
+            ["https://a.io/1", "http://a.io/2"],
+        ]),
     ])("separates links %s", (_name, text, links) => {
         expect(linksIn(text)).toEqual(links);
     });
@@ -191,6 +196,8 @@ describe("readLinks (#78)", () => {
         ["https://example.com/i?a=1&copy=2", "https://example.com/i?a=1&copy=2"],
         ["https://example.com/i?a=1&nosuch;b", "https://example.com/i?a=1&nosuch"],
         ["https://example.com/it&#39;s/ok", "https://example.com/it's/ok"],
+        ["https://fr.wikipedia.org/wiki/L&#39;amour", "https://fr.wikipedia.org/wiki/L'amour"],
+        ['{"url":"https://fr.wikipedia.org/wiki/L\\u0027amour"}', "https://fr.wikipedia.org/wiki/L'amour"],
         ["https://example.com/x&nbsp;now", "https://example.com/x"],
         ["https://example.com/x&NonBreakingSpace", "https://example.com/x&NonBreakingSpace"],
         ["https://example.com/x&DownArrow;now", "https://example.com/x"],
@@ -273,6 +280,30 @@ describe("readLinks (#78)", () => {
         "https://example.com/a東京%20b",
         "https://example.com/JR東日本2/route",
         "https://example.com/aที่นี่/b",
+        // Every kind of file that a name with a comma can end in, and a long name.
+        ...["png", "jpg", "jpeg", "gif", "webp", "svg", "htm", "html", "pdf", "PNG"].map((type) => `https://example.com/a,b.${type}`),
+        `https://example.com/a,${"long-name-".repeat(9)}.png`,
+        // What can follow a short ending after an apostrophe, if the link goes on.
+        ...["/ok", "?a=1", "#a", "=1", "&a=1", "%20ok", "+ok", "-ok", "_ok", "'ok/x"].map((rest) => `https://example.com/it's${rest}`),
+        // A French or Italian article or pronoun, joined to its word (#82).
+        "https://fr.wikipedia.org/wiki/L'amour",
+        "https://fr.wikipedia.org/wiki/L’amour",
+        "https://fr.wikipedia.org/wiki/Aujourd'hui",
+        "https://fr.wikipedia.org/wiki/Robe_d'été",
+        "https://example.com/Ce_qu'elle",
+        "https://fr.wikipedia.org/wiki/Mer-d'huile",
+        "https://fr.wikipedia.org/wiki/L'yeuse",
+        ...["ète", "êtra", "ère", "âme", "île", "ïambe", "ôter", "œuvre", "über"].map((word) => `https://example.com/l'${word}`),
+        "https://it.wikipedia.org/wiki/Commedia_dell'arte",
+        ...["dall'alto", "nell'acqua", "sull'isola", "jusqu'ici", "lorsqu'elle", "puisqu'elle", "presqu'île", "quelqu'une"].map((name) => `https://example.com/${name}`),
+        "https://example.com/?title=L'amour",
+        "https://example.com/l'eau",
+        // Brackets that end a parameter (#82).
+        "https://example.com/api?ids[]",
+        "https://example.com/api?sort=up&ids[]",
+        "https://example.com/api?ids=[1]",
+        "https://example.com/api?ids=[1]&sort=[2]",
+        "https://example.com/list?ids[]=[1]",
     ])("keeps the name in %s", (link) => {
         expect(linksIn(`See ${link}.`)).toEqual([asRead(link)]);
     });
@@ -317,11 +348,52 @@ describe("readLinks (#78)", () => {
         ["请打开https://example.com/run/12查看详情，附件report.pdf", "https://example.com/run/12"],
         ["https://example.com/run/12で失敗しました。画像はerror.pngです", "https://example.com/run/12"],
         ["https://example.com/run/12,failed→report.html", "https://example.com/run/12"],
+        ["https://example.com/run/12[]", "https://example.com/run/12"],
+        ["https://example.com/list?ids[]=1[]", "https://example.com/list?ids[]=1"],
+        ["https://example.com/list?page[the_log]", "https://example.com/list?page"],
         ["url: https://example.com/x?a=1,status: 500", "https://example.com/x?a=1"],
         ["_See https://example.com/title,1.html_", "https://example.com/title,1.html"],
         ["https://example.com/v1.5,failed", "https://example.com/v1.5"],
         ["__See https://example.com/x_ now", "https://example.com/x_"],
         ["https://example.com/?a=1,", "https://example.com/?a=1"],
+        // Quotes that are escaped end a link too, whatever file name follows (#82).
+        ["&#39;https://example.com/run/12&#39;,&#39;a.png&#39;", "https://example.com/run/12"],
+        ["https://example.com/run/12,&#39;a.png&#39;", "https://example.com/run/12"],
+        ["&quot;https://example.com/run/12&quot;,&quot;a.png&quot;", "https://example.com/run/12"],
+        ["{\\'a\\':\\'https://example.com/run/12\\',\\'b\\':\\'a.png\\'}", "https://example.com/run/12"],
+        // The next field has the same mark with the same space, not only the same mark (#82).
+        ["Link: https://example.com/?var-host=a,b:c", "https://example.com/?var-host=a,b:c"],
+        ["Dashboard: https://example.com/?var-host=web,db:9100", "https://example.com/?var-host=web,db:9100"],
+        ["url:https://example.com/x?a=1,status:500", "https://example.com/x?a=1"],
+        // In a path, the same mark is enough: a comma there is rarely part of the link.
+        ["Link: https://example.com/run/12,file:report.pdf", "https://example.com/run/12"],
+        ["url = https://example.com/run/12,img=a.png", "https://example.com/run/12"],
+        ["URL: https://example.com/run/12;report:a.pdf", "https://example.com/run/12"],
+        // BBCode, also behind a parameter without a value.
+        ["[url]https://example.com/x?t=[/url]", "https://example.com/x?t="],
+        ["https://example.com/run查看,&#39;a.png&#39;", "https://example.com/run"],
+        ["url = https://example.com/x?a=1,status = 500", "https://example.com/x?a=1,status"],
+        // Angle brackets show where a link ends (#82).
+        ["<https://example.com/a,b>", "https://example.com/a,b"],
+        ["<HTTPS://example.com/a,b>", "https://example.com/a,b"],
+        ["<https://example.com/a,b>; rel=next", "https://example.com/a,b"],
+        ["<https://example.com/hi!>", "https://example.com/hi!"],
+        ["<https://example.com/run[1]>", "https://example.com/run[1]"],
+        ["<https://example.com/a,failed|the run>", "https://example.com/a"],
+        ["<https://example.com/a|run>", "https://example.com/a"],
+        ["<https://web.archive.org/web/2020/https://example.com/a,b>", "https://web.archive.org/web/2020/https://example.com/a,b"],
+        ["<https://example.com/login?next=https://example.com/hi!>", "https://example.com/login?next=https://example.com/hi!"],
+        ["x <https://example.com/a,b and y> 1", "https://example.com/a"],
+        // A short word after an apostrophe that is no such article.
+        ["https://example.com/x's page", "https://example.com/x"],
+        ["https://example.com/x'e git", "https://example.com/x"],
+        ["https://example.com/x'in sonucu", "https://example.com/x"],
+        ["https://example.com/x'den sonra", "https://example.com/x"],
+        ["https://example.com/run'daki hata", "https://example.com/run"],
+        ["https://example.com/run'inden", "https://example.com/run"],
+        // Longer than a quick look: the text before a link, and what stands in brackets behind it.
+        [`_${"See ".repeat(60)}https://example.com/x_`, "https://example.com/x"],
+        [`https://example.com/run[${"note-".repeat(7)}]`, "https://example.com/run"],
     ])("reads only the link in %s", (text, link) => {
         expect(linksIn(text)).toEqual([link]);
     });
@@ -342,21 +414,28 @@ describe("readLinks (#78)", () => {
 
     it.each([
         ...["http://", "http://a.co,", "http://a.co/(a", "http://a.co/&amp;", "http://a.co/\\_", "http://a.co/東"].map((part) => [part, ""]),
-        ...["](<http://a.co ", "](http://a.co", "_a http://a.co/_ ", "http://a.co/x[", "http://a.co/x,a_b,"].map((part) => [part, ""]),
+        ...["<http://a.co/x", "<http://a.co/x,", "http://a.co/l'", "http://a.co/x,&#39;", "](<http://a.co ", "](http://a.co", "_a http://a.co/_ ", "http://a.co/x[", "http://a.co/x,a_b,"].map((part) => [part, ""]),
         ["1東", "/x"],
         ["(", ")"],
         ["東", ".a"],
         ["[1]", "x"],
         ["[/a]", "x"],
-    ])("stays fast on 160 KB of %j", (part, last) => {
-        const text = `http://a.co/${part.repeat(Math.ceil(160_000 / part.length))}${last}`;
+    ])("stays fast on 240 KB of %j", (part, last) => {
+        const text = `http://a.co/${part.repeat(Math.ceil(240_000 / part.length))}${last}`;
         const start = performance.now();
         for (const link of readLinks(text)) {
             expect(link).toBeTruthy();
         }
 
-        // About 0.1 s; anything quadratic takes much longer.
-        expect(performance.now() - start).toBeLessThan(2_000);
+        // Under 0.5 s, also with coverage on; a quadratic pattern takes 5 s or more.
+        expect(performance.now() - start).toBeLessThan(4_000);
+    });
+
+    // Longer than what is looked at for a closing bracket, so it is read like any other link.
+    it("reads a very long link in angle brackets", () => {
+        const link = `https://example.com/${"a".repeat(9_000)}`;
+
+        expect([...readLinks(`<${link}>`)]).toEqual([link]);
     });
 
     it("stays fast on a host as long as the message", () => {

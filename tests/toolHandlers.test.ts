@@ -22,7 +22,7 @@ function createResponse({
     body = RECEIPT,
     redirected = false,
 }: { ok?: boolean; status?: number; body?: string; redirected?: boolean } = {}): Response {
-    return { ok, status, redirected, text: () => Promise.resolve(body) } as Response;
+    return { ok, status, redirected, body: new Response(body).body } as Response;
 }
 
 function buildHandlers(
@@ -310,6 +310,49 @@ describe("createToolHandlers", () => {
             expect(await errorFor("https://ntfy.sh/other")).toMatch(/set the NTFY_TOKEN environment variable\.$/);
         });
 
+        it.each([502, 503, 504, 520, 524])("warns against sending again when a proxy may have lost ntfy's answer: %i (#103)", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: ${status}. ntfy didn't confirm it, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.`
+            );
+        });
+
+        it.each<[string, Parameters<typeof buildHandlers>[0], object, object, string]>([
+            ["with an email", { getDefaultEmail: () => "me@example.com" }, { email: true }, {}, ""],
+            ["after a redirect", {}, {}, { redirected: true }, ""],
+            ["to another topic", { allowTopicOverride: true }, { topic: "team" }, {}, " and the same topic"],
+            ["to another topic of the allowlist", { allowedTopics: ["team"] }, { topic: "team" }, {}, " and the same topic"],
+            ["to another server", { allowUrlOverride: true }, { url: "https://other.example.com" }, {}, " and the same url"],
+            [
+                "to another server's topic, with a token",
+                { allowTopicOverride: true, allowUrlOverride: true },
+                { topic: "team", url: "https://other.example.com", accessToken: "tk_call" },
+                {},
+                " and the same topic, url and accessToken",
+            ],
+            ["with blank arguments", { allowTopicOverride: true, allowUrlOverride: true }, { topic: "", url: " ", accessToken: "" }, {}, ""],
+        ])("says where to look for a notification sent %s (#103)", async (_name, config, input, answer, place) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status: 502, ...answer }));
+
+            const result = await buildHandlers(config).handleNotifyTool({ ...notify, ...input });
+
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            expect(result.structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: 502. ntfy didn't confirm it, so it may or may not have been delivered. Check with ntfy_me_fetch${place} before sending it again.`
+            );
+        });
+
+        it("adds nothing to any other status that refuses the notification (#103)", async () => {
+            const { handleNotifyTool } = buildHandlers();
+
+            for (let status = 400; status < 600; status++) {
+                if ([401, 403, 502, 503, 504, 520, 524].includes(status)) continue;
+                mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+                expect((await handleNotifyTool(notify)).structuredContent.error).toBe(`Failed to send ntfy notification. Status code: ${status}`);
+            }
+        });
+
         it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
             mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
 
@@ -319,8 +362,8 @@ describe("createToolHandlers", () => {
         });
 
         it.each([
-            ["breaks", { text: () => Promise.reject(new TypeError("terminated")) }],
-            ["cuts the receipt short", { text: () => Promise.resolve(RECEIPT.slice(0, 20)) }],
+            ["breaks", { body: new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) }) }],
+            ["cuts the receipt short", { body: new Response(RECEIPT.slice(0, 20)).body }],
         ])("warns against sending again when the connection %s", async (_name, answer) => {
             const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
             mockFetch.mockResolvedValueOnce({ ...createResponse(), ...answer } as Response);
@@ -336,8 +379,8 @@ describe("createToolHandlers", () => {
 
         it("doesn't claim delivery when a redirected connection breaks", async () => {
             const errorSpy = vi.spyOn(Logger.getInstance(), "error").mockImplementation(() => undefined);
-            const text = () => Promise.reject(new TypeError("terminated"));
-            mockFetch.mockResolvedValueOnce({ ...createResponse({ redirected: true }), text } as Response);
+            const body = new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) });
+            mockFetch.mockResolvedValueOnce({ ...createResponse({ redirected: true }), body } as Response);
 
             const { error } = (await buildHandlers().handleNotifyTool(notify)).structuredContent;
 
@@ -550,6 +593,67 @@ describe("createToolHandlers", () => {
                 expect(mockFetch.mock.calls[0][1]?.headers).not.toHaveProperty("X-Attach");
             }
         );
+
+        describe("with NTFY_AUTO_ATTACH=false (#74)", () => {
+            const send = async (args: { message: string; attach?: string; markdown?: boolean }) => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+                await buildHandlers({ autoAttach: false }).handleNotifyTool({ title: "T", priority: "default", ...args });
+                return mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            };
+
+            it("doesn't attach an image from the message, and gives its link a button like any other", async () => {
+                const headers = await send({ message: "See https://example.com/auto.png" });
+
+                expect(headers).not.toHaveProperty("X-Attach");
+                expect(headers["X-Actions"]).toContain("https://example.com/auto.png");
+            });
+
+            it("still attaches what the agent asks for", async () => {
+                const headers = await send({ message: "See https://example.com/auto.png", attach: "https://example.com/explicit.jpg" });
+
+                expect(headers["X-Attach"]).toBe("https://example.com/explicit.jpg");
+            });
+
+            // The apps load an image in a markdown message as soon as it is on screen (#88).
+            it.each([undefined, true])("sends an image in the message as a link, with markdown: %s", async (markdown) => {
+                const headers = await send({ message: "**Done** ![chart](https://example.com/chart.png)", markdown });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe("**Done** [chart](https://example.com/chart.png)");
+                expect(headers["X-Markdown"]).toBe("true");
+                expect(headers["X-Actions"]).toContain("https://example.com/chart.png");
+            });
+
+            it.each([undefined, true])("sends a message as plain text if it can't take the image out, with markdown: %s", async (markdown) => {
+                const message = "Write `![chart](https://example.com/chart.png)`";
+                const headers = await send({ message, markdown });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe(message);
+                expect(headers).not.toHaveProperty("X-Markdown");
+            });
+
+            it("keeps a button for the image behind a link that it takes out", async () => {
+                const headers = await send({ message: "[![build](https://example.com/b.svg)](https://example.com/run/1)" });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe("[build](https://example.com/run/1)");
+                expect(headers["X-Actions"]).toContain("https://example.com/b.svg");
+                expect(headers["X-Actions"]).toContain("https://example.com/run/1");
+            });
+
+            it("leaves a message alone that is sent as plain text anyway", async () => {
+                const message = "**Done** ![chart](https://example.com/chart.png)";
+                await send({ message, markdown: false });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe(message);
+            });
+        });
+
+        it("leaves a markdown image in the message by default", async () => {
+            const message = "**Done** ![chart](https://example.com/chart.png)";
+            mockFetch.mockResolvedValueOnce(createResponse());
+            await buildHandlers().handleNotifyTool({ title: "T", priority: "default", message });
+
+            expect(mockFetch.mock.calls[0][1]).toMatchObject({ body: message, headers: { "X-Markdown": "true" } });
+        });
 
         it("sends no X-Attach when no image is present and attach is omitted", async () => {
             mockFetch.mockResolvedValueOnce(createResponse());
@@ -1256,7 +1360,7 @@ describe("createToolHandlers", () => {
         });
 
         it("always allows NTFY_TOPIC and trims allowlist entries for library callers", async () => {
-            mockFetch.mockResolvedValue(createResponse());
+            mockFetch.mockImplementation(() => Promise.resolve(createResponse()));
 
             const { handleNotifyTool } = buildHandlers({ allowedTopics: [" alerts "] });
             const results = [];
@@ -1709,15 +1813,17 @@ describe("createToolHandlers", () => {
     describe("handleFetchTool", () => {
         it("passes defaults and filters to fetchMessages", async () => {
             mockFetchMessages.mockResolvedValueOnce({
-                default_topic: [
-                    {
-                        id: "1",
-                        time: 1,
-                        event: "message",
-                        topic: "default_topic",
-                        message: "hello",
-                    },
-                ],
+                topics: {
+                    default_topic: [
+                        {
+                            id: "1",
+                            time: 1,
+                            event: "message",
+                            topic: "default_topic",
+                            message: "hello",
+                        },
+                    ],
+                },
             });
 
             const { handleFetchTool } = buildHandlers();
@@ -1876,5 +1982,17 @@ describe("createToolHandlers", () => {
                 })
             ).toThrow();
         });
+    });
+
+    it("keeps naming NTFY_URL's address after a redirect, as before profiles (#43)", async () => {
+        const answer = new Response('{"id":"xE73Iyuabi2Q","event":"message"}');
+        Object.defineProperties(answer, { url: { value: "https://other.example/x" }, redirected: { value: true } });
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer));
+        const { handleNotifyTool } = createToolHandlers({ getDefaultTopic: () => "alerts", getDefaultUrl: () => "https://ntfy.example.com" });
+
+        const result = await handleNotifyTool({ title: "T", message: "M", priority: "default" });
+
+        expect(result.structuredContent).toEqual({ success: true, endpoint: "https://ntfy.example.com/alerts", id: "xE73Iyuabi2Q" });
+        expect(result.content[0].text).toBe("Notification sent successfully to https://ntfy.example.com/alerts! Message id: xE73Iyuabi2Q");
     });
 });

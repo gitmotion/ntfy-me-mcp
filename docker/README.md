@@ -73,6 +73,13 @@ To reach an ntfy server running on the same machine, use `http://host.docker.int
 | `NTFY_ALLOW_URL_OVERRIDE` | No | `false` | `true` lets the agent choose another ntfy server |
 | `NTFY_EMAIL` | No | none | Address notifications can also be emailed to, or `yes` for your ntfy account's verified address. Needs an ntfy server with email enabled |
 | `NTFY_EMAIL_DEFAULT` | No | `false` | `true` emails every notification unless a call opts out. Needs `NTFY_EMAIL` |
+| `NTFY_AUTO_ATTACH` | No | `true` | `false` (or any other text except `true`, `1` and `yes`) stops attaching the first image linked in a message, and sends images written in markdown as links. With profiles, set it for each one |
+| `NTFY_DESCRIPTION` | No | none | With profiles only: tells the agent when to use this destination |
+| `NTFY_DEFAULT_PROFILE` | No | `main` | With profiles only: the profile for calls that name none |
+
+### Several ntfy servers or topics
+
+From version 1.7.0, one container can serve several destinations, called profiles. Each has its own settings, `NTFY_PROFILE_<NAME>_URL`, `NTFY_PROFILE_<NAME>_TOPIC` and so on, and the agent picks one by name. Docker only passes on the variables you name, so add a `-e` for every setting, or keep them in a file and use `--env-file`. The [full documentation](https://github.com/gitmotion/ntfy-me-mcp#profiles-several-places-to-send-to) has an example.
 
 ## Tools
 
@@ -83,7 +90,7 @@ Every parameter is described in the [full documentation](https://github.com/gitm
 
 ## Tags and registries
 
-- `latest`, plus a version tag (for example `1.5.0`) and a `sha-<commit>` tag for each release
+- `latest`, plus a version tag (for example `1.5.0`) and a `sha-<commit>` tag for each release. A prerelease (for example `1.7.0-rc.1`) never becomes `latest`
 - Docker Hub: `gitmotion/ntfy-me-mcp`
 - GitHub Container Registry: `ghcr.io/gitmotion/ntfy-me-mcp`
 

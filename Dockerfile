@@ -39,3 +39,7 @@ CMD ["node", "build/index.js"]
 # - NTFY_ALLOW_URL_OVERRIDE: "true" to let the agent choose a per-call server url (default: locked to NTFY_URL)
 # - NTFY_EMAIL: address notifications can also be emailed to, or "yes" for the ntfy account's verified address
 # - NTFY_EMAIL_DEFAULT: "true" to email every notification unless a call passes email: false
+# - NTFY_AUTO_ATTACH: "false" to turn automatic images off: none is attached, and markdown images become links (default: on)
+# - NTFY_DESCRIPTION: with profiles, when to use this destination
+# - NTFY_DEFAULT_PROFILE: with profiles, the one for calls that name none (default: main)
+# and NTFY_PROFILE_<NAME>_URL, _TOPIC, _TOKEN and so on for every profile

@@ -8,17 +8,21 @@ import {
 import { describeError, Logger } from "./logger.js";
 import { encodeHeaderValue } from "./headers.js";
 import { validateAccessToken } from "./validation.js";
-import { detectMarkdown } from "./markdown.js";
+import { detectMarkdown, replaceImagesWithLinks } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
+import { ANSWER_TIMEOUT_MS, AnswerTooLargeError, isTimeout, readAnswer } from "./answers.js";
 import {
     NTFY_MESSAGE_SIZE_LIMIT,
     NOT_NTFY_HINT,
     REDIRECT_NOT_FOLLOWED_HINT,
     describeRedirect,
     describeRefusal,
+    getBrokenConnectionCode,
+    getOtherServer,
     isSameOrigin,
+    isUnreadableAnswer,
     parseServerUrl,
     sanitizeErrorMessage,
     validateNtfyTopic,
@@ -45,8 +49,53 @@ function isRedirect(status: number): boolean {
     return status >= 300 && status < 400;
 }
 
-const PROBABLY_DELIVERED =
-    "The connection broke before ntfy's whole answer arrived, so it was probably delivered. Check with ntfy_me_fetch before sending it again.";
+const NOT_CONFIRMED = "Failed to send ntfy notification: not confirmed.";
+
+const CHECK_FIRST = "Check with ntfy_me_fetch before sending it again.";
+
+const MAYBE_DELIVERED = `so it may or may not have been delivered. ${CHECK_FIRST}`;
+
+const PROBABLY_DELIVERED = `The connection broke before ntfy's whole answer arrived, so it was probably delivered. ${CHECK_FIRST}`;
+
+/**
+ * Names in CHECK_FIRST what the call named: without the same topic, for example,
+ * ntfy_me_fetch looks in the default one and finds nothing (#103).
+ */
+function sayWhereToCheck(message: string, named: Record<string, string | undefined>): string {
+    const names = Object.keys(named).filter((name) => named[name]?.trim());
+    return names.length === 0
+        ? message
+        : message.replace(
+              CHECK_FIRST,
+              `Check with ntfy_me_fetch and the same ${new Intl.ListFormat("en-GB").format(names)} before sending it again.`
+          );
+}
+
+/**
+ * What a proxy answers when ntfy's answer got lost or never came (#103). Envoy uses 503
+ * for that, and 520 and 524 are Cloudflare's. None of them says whether ntfy had the
+ * notification. A 500 is ntfy's own, and the README explains it.
+ */
+const LOST_ANSWER_STATUSES = new Set([502, 503, 504, 520, 524]);
+
+/** What to say if the request went out and no usable answer came back; undefined for any other error. */
+function describeLostAnswer(error: unknown): Error | undefined {
+    const code = getBrokenConnectionCode(error);
+    const reason = isTimeout(error)
+        ? "There was no complete answer within 45 seconds"
+        : isUnreadableAnswer(error)
+          ? "The answer couldn't be read"
+          : code && `The connection broke before ntfy answered (${code})`;
+
+    return reason ? new Error(`${NOT_CONFIRMED} ${reason}, ${MAYBE_DELIVERED}`) : undefined;
+}
+
+function notFromNtfy(response: Response): Error {
+    return new Error(
+        `${NOT_CONFIRMED} The answer didn't come from ntfy, so it was probably not published.` +
+        (describeRedirect(response) || NOT_NTFY_HINT)
+    );
+}
 
 /**
  * Reads ntfy's confirmation that it stored the message, and throws if there is none
@@ -56,16 +105,17 @@ const PROBABLY_DELIVERED =
  * @returns The stored message's id, or undefined if it doesn't look like one
  */
 async function readReceipt(response: Response): Promise<string | undefined> {
-    const notConfirmed = "Failed to send ntfy notification: not confirmed.";
     let body: string;
     try {
-        body = await response.text();
+        body = await readAnswer(response);
     } catch (error) {
+        if (isTimeout(error)) throw error;
+        if (error instanceof AnswerTooLargeError) throw notFromNtfy(response);
         logger.error(`The connection broke while reading ntfy's answer: ${describeError(error)}`);
         throw new Error(
             response.redirected
-                ? `${notConfirmed} The connection broke before the answer arrived, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.${describeRedirect(response)}`
-                : `${notConfirmed} ${PROBABLY_DELIVERED}`
+                ? `${NOT_CONFIRMED} The connection broke before the answer arrived, ${MAYBE_DELIVERED}${describeRedirect(response)}`
+                : `${NOT_CONFIRMED} ${PROBABLY_DELIVERED}`
         );
     }
 
@@ -75,16 +125,13 @@ async function readReceipt(response: Response): Promise<string | undefined> {
     } catch {
         // The start of a receipt, cut off on the way: ntfy did store the message.
         if (body.startsWith('{"id":"')) {
-            throw new Error(`${notConfirmed} ${PROBABLY_DELIVERED}`);
+            throw new Error(`${NOT_CONFIRMED} ${PROBABLY_DELIVERED}`);
         }
         // Otherwise not JSON, so not ntfy; reported below.
     }
     const receipt = publishReceiptSchema.safeParse(answer);
     if (!receipt.success) {
-        throw new Error(
-            `${notConfirmed} The answer didn't come from ntfy, so it was probably not published.` +
-            (describeRedirect(response) || NOT_NTFY_HINT)
-        );
+        throw notFromNtfy(response);
     }
 
     return NTFY_MESSAGE_ID_PATTERN.test(receipt.data.id) ? receipt.data.id : undefined;
@@ -97,9 +144,11 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
     const getDefaultToken = parsedConfig.getDefaultToken ?? (() => undefined);
     const getDefaultEmail = parsedConfig.getDefaultEmail ?? (() => undefined);
     const emailByDefault = parsedConfig.emailByDefault ?? false;
+    const autoAttach = parsedConfig.autoAttach ?? true;
     const allowTopicOverride = parsedConfig.allowTopicOverride ?? false;
     const allowUrlOverride = parsedConfig.allowUrlOverride ?? false;
     const allowedTopics = (parsedConfig.allowedTopics ?? []).map((topic) => topic.trim());
+    const { profile } = parsedConfig;
 
     /** NTFY_URL, or the bare origin of another server if the agent may choose one. */
     function resolveUrl(url?: string): string {
@@ -227,9 +276,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
     /**
      * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
-     * first image in the message. A message too long to be sent with an attachment
-     * is sent without the detected image, and refused with an explicit one, so ntfy
-     * never drops the end of it.
+     * first image in the message, unless NTFY_AUTO_ATTACH turned that off (#74). A
+     * message too long to be sent with an attachment is sent without the detected
+     * image, and refused with an explicit one, so ntfy never drops the end of it.
      */
     function resolveAttachment(message: string, attach?: string): string | undefined {
         const url = attach?.trim();
@@ -239,7 +288,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
         const isTooLong = Buffer.byteLength(message) > NTFY_MESSAGE_SIZE_LIMIT;
         if (url === undefined) {
-            return isTooLong ? undefined : detectImageUrl(message);
+            return isTooLong || !autoAttach ? undefined : detectImageUrl(message);
         }
 
         const attachUrl = validateAttachUrl(url);
@@ -331,8 +380,12 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 validateViewActions(actions);
             }
             const viewActions = actions || processActions(message, attachUrl);
-            const shouldUseMarkdown =
+            const wantsMarkdown =
                 markdown !== undefined ? markdown : detectMarkdown(message);
+            // Without automatic images, only as markdown if no app can load one from it (#88).
+            const markdownBody =
+                wantsMarkdown && !autoAttach ? replaceImagesWithLinks(message) : message;
+            const shouldUseMarkdown = wantsMarkdown && markdownBody !== undefined;
 
             if (shouldUseMarkdown) {
                 headers["X-Markdown"] = "true";
@@ -370,12 +423,13 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
             const response = await fetch(cleanEndpoint, {
                 method: "POST",
-                body: message,
+                body: markdownBody ?? message,
                 headers,
                 // Only the operator's server may send the request on elsewhere, and
                 // never with X-Email: fetch would repeat it, as it only drops
                 // Authorization.
                 redirect: onDefaultServer && !emailRecipient ? "follow" : "manual",
+                signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
             });
 
             if (!response.ok) {
@@ -397,31 +451,35 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 throw new Error(
                     `Failed to send ntfy notification. Status code: ${response.status}` +
                     (emailRecipient ? describeEmailFailure(response.status) : "") +
+                    (LOST_ANSWER_STATUSES.has(response.status) ? `. ntfy didn't confirm it, ${MAYBE_DELIVERED}` : "") +
                     (!onDefaultServer && isRedirect(response.status) ? REDIRECT_NOT_FOLLOWED_HINT : "") +
                     (describeRedirect(response) && `.${describeRedirect(response)}`)
                 );
             }
 
             const id = await readReceipt(response);
+            // Without profiles, answers stay as they were.
+            const answeredBy = (profile && getOtherServer(response, cleanEndpoint)) || cleanEndpoint;
 
             return {
                 content: [
                     {
                         type: "text" as const,
-                        text: `Notification sent successfully to ${cleanEndpoint}!${id ? ` Message id: ${id}` : ""}`,
+                        text: `Notification sent successfully to ${answeredBy}${profile ? ` (profile: ${profile})` : ""}!${id ? ` Message id: ${id}` : ""}`,
                     },
                 ],
                 structuredContent: {
                     success: true,
-                    endpoint: cleanEndpoint,
+                    ...(profile && { profile }),
+                    endpoint: answeredBy,
                     ...(id ? { id } : {}),
                 },
             };
         } catch (error: unknown) {
             logger.error(`Failed to send ntfy notification: ${describeError(error)}`);
-            const message = sanitizeErrorMessage(
-                error,
-                "Failed to send ntfy notification"
+            const message = sayWhereToCheck(
+                sanitizeErrorMessage(describeLostAnswer(error) ?? error, "Failed to send ntfy notification"),
+                { profile, topic: customTopic, url: customUrl, accessToken }
             );
             return {
                 content: [
@@ -458,7 +516,9 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
             validateNtfyUrl(url, "url");
             const { token, withheldDefaultToken } = resolveToken(url, accessToken);
 
-            const messageRecords = await fetchMessages({
+            let otherServer: string | undefined;
+            const fetched = await fetchMessages({
+                ...(profile && { onOtherServer: (origin: string) => void (otherServer = origin) }),
                 url,
                 followRedirects: isSameOrigin(url, getDefaultUrl()),
                 topic,
@@ -480,22 +540,27 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 throw error;
             });
 
-            if (!messageRecords) {
+            const source = profile ? ` (profile: ${profile}${otherServer ? `, from ${otherServer}` : ""})` : "";
+            const place = profile && { profile, endpoint: otherServer ?? `${url.replace(/\/$/, "")}/${topic}` };
+
+            if (!fetched) {
                 return {
                     content: [
                         {
                             type: "text" as const,
-                            text: `No messages found in topic ${topic}`,
+                            text: `No messages found in topic ${topic}${source}`,
                         },
                     ],
                     structuredContent: {
                         success: true,
+                        ...place,
                         topic,
                         messages: [],
                     },
                 };
             }
 
+            const { topics: messageRecords, incomplete } = fetched;
             const messagesCount = Object.values(messageRecords).reduce(
                 (sum, messages) => sum + messages.length,
                 0
@@ -515,16 +580,18 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 content: [
                     {
                         type: "text" as const,
-                        text: `Successfully fetched ${messagesCount} message(s) from ${Object.keys(
-                            messageRecords
-                        ).length} topic(s)`,
+                        text:
+                            `${incomplete ? "Incomplete: fetched" : "Successfully fetched"} ${messagesCount} message(s) from ` +
+                            `${Object.keys(messageRecords).length} topic(s)${source}${incomplete ? `. ${incomplete}` : ""}`,
                     },
                     ...formattedMessages,
                 ],
                 structuredContent: {
                     success: true,
+                    ...place,
                     messageCount: messagesCount,
                     topics: messageRecords,
+                    ...(incomplete && { incomplete }),
                 },
             };
         } catch (error: unknown) {

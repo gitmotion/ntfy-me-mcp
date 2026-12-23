@@ -1,86 +1,9 @@
-import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { exchange, startupFailure } from "./helpers/server.js";
 
-// Spawns the compiled server (CI runs `npm run build` before `npm test`) to
-// pin the env → schema wiring in src/index.ts (#21).
-const entry = join(dirname(fileURLToPath(import.meta.url)), "..", "build", "index.js");
-
-type JsonRpcResponse = {
-    id: number;
-    result?: {
-        tools?: Array<{ name: string; inputSchema: { properties: Record<string, { enum?: string[]; type?: string; anyOf?: unknown }> } }>;
-        isError?: boolean;
-        content?: Array<{ text: string }>;
-        instructions?: string;
-    };
-};
-
-function spawnServer(extraEnv: Record<string, string>) {
-    return spawn(process.execPath, [entry], {
-        // Run outside the repo so a contributor's local .env can't change the flags.
-        cwd: tmpdir(),
-        env: {
-            PATH: process.env.PATH,
-            NTFY_TOPIC: "tool_list_probe",
-            NTFY_URL: "http://127.0.0.1:9",
-            NTFY_ALLOW_TOPIC_OVERRIDE: "false",
-            NTFY_ALLOW_URL_OVERRIDE: "false",
-            ...extraEnv,
-        },
-        stdio: ["pipe", "pipe", "pipe"],
-    });
-}
-
-// Initializes an MCP session, sends `requests` (ids from 2), and returns the responses by id.
-async function exchange(extraEnv: Record<string, string>, requests: Array<{ method: string; params?: object }>) {
-    const child = spawnServer(extraEnv);
-    const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
-    let stderr = "";
-    child.stderr.on("data", (chunk) => (stderr += chunk));
-    let responses: Map<number, JsonRpcResponse>;
-
-    try {
-        responses = await new Promise<Map<number, JsonRpcResponse>>((resolve, reject) => {
-            const responses = new Map<number, JsonRpcResponse>();
-            let buffer = "";
-            const timer = setTimeout(() => reject(new Error("missing JSON-RPC responses")), 4000);
-            child.stdout.on("data", (chunk) => {
-                buffer += chunk;
-                const lines = buffer.split("\n");
-                buffer = lines.pop() ?? "";
-                for (const line of lines.filter(Boolean)) {
-                    const message = JSON.parse(line) as JsonRpcResponse;
-                    responses.set(message.id, message);
-                }
-                if (requests.every((_, index) => responses.has(index + 2))) {
-                    clearTimeout(timer);
-                    resolve(responses);
-                }
-            });
-            const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
-            send({
-                jsonrpc: "2.0",
-                id: 1,
-                method: "initialize",
-                params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
-            });
-            send({ jsonrpc: "2.0", method: "notifications/initialized" });
-            requests.forEach((request, index) => send({ jsonrpc: "2.0", id: index + 2, ...request }));
-        });
-    } finally {
-        child.kill();
-        // Read stderr only after the pipes close, so log lines written just
-        // before the last response can't be missed.
-        await closed;
-    }
-
-    return { responses, stderr };
-}
+// Pins the env → schema wiring in src/index.ts (#21) on the built server.
 
 async function listTools(extraEnv: Record<string, string>) {
     const { responses } = await exchange(extraEnv, [{ method: "tools/list" }]);
@@ -90,28 +13,6 @@ async function listTools(extraEnv: Record<string, string>) {
 async function listToolProperties(extraEnv: Record<string, string>) {
     const tools = await listTools(extraEnv);
     return Object.fromEntries(tools.map((tool) => [tool.name, Object.keys(tool.inputSchema.properties)]));
-}
-
-// For configurations that should stop the server before it starts serving.
-async function startupFailure(extraEnv: Record<string, string>) {
-    const child = spawnServer(extraEnv);
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.stderr.on("data", (chunk) => (stderr += chunk));
-
-    const exitCode = await new Promise<number | null>((resolve) => {
-        const timer = setTimeout(() => {
-            child.kill();
-            resolve(null);
-        }, 4000);
-        child.once("close", (code) => {
-            clearTimeout(timer);
-            resolve(code);
-        });
-    });
-
-    return { exitCode, stdout, stderr };
 }
 
 describe("server tool list and destination overrides (#21)", () => {
@@ -304,6 +205,57 @@ describe("server tool list: email (#25)", () => {
         }
 
         expect(received).toEqual(["yes"]);
+    });
+});
+
+describe("server tool list: automatic images (#74)", () => {
+    const attachDescription = async (env: Record<string, string>) => {
+        const { responses, stderr } = await exchange(env, [{ method: "tools/list" }]);
+        const tools = responses.get(2)?.result?.tools as Array<{ name: string; inputSchema: { properties: Record<string, { description?: string }> } }>;
+        return { description: tools.find(({ name }) => name === "ntfy_me")?.inputSchema.properties.attach.description, stderr };
+    };
+
+    it.each<Record<string, string>>([{}, { NTFY_AUTO_ATTACH: "" }, { NTFY_AUTO_ATTACH: "true" }])(
+        "says that the first image is attached with %j",
+        async (env) => {
+            const { description, stderr } = await attachDescription(env);
+
+            expect(description).toContain("If omitted, the first image in the message is attached.");
+            expect(stderr).not.toContain("NTFY_AUTO_ATTACH");
+        }
+    );
+
+    it.each(["false", "off"])("says that nothing is attached on its own with NTFY_AUTO_ATTACH=%s", async (value) => {
+        const { description, stderr } = await attachDescription({ NTFY_AUTO_ATTACH: value });
+
+        expect(description).toContain("If omitted, nothing is attached. Images in the message are sent as links.");
+        expect(description).not.toContain("first image");
+        expect(stderr).toContain("Images in a message aren't attached automatically: NTFY_AUTO_ATTACH isn't true, 1 or yes.");
+    });
+});
+
+describe("the running server and automatic images (#74)", () => {
+    it.each([
+        [{}, "https://example.com/chart.png"],
+        [{ NTFY_AUTO_ATTACH: "false" }, undefined],
+    ])("with %j sends X-Attach: %s", async (env, expected) => {
+        const received: Array<string | string[] | undefined> = [];
+        const ntfy = createServer((request, response) => {
+            received.push(request.headers["x-attach"]);
+            response.end('{"id":"xE73Iyuabi","event":"message"}');
+        });
+        await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+        try {
+            const url = `http://127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
+            const message = "See https://example.com/chart.png";
+            await exchange({ NTFY_URL: url, ...env }, [
+                { method: "tools/call", params: { name: "ntfy_me", arguments: { title: "T", message } } },
+            ]);
+        } finally {
+            ntfy.close();
+        }
+
+        expect(received).toEqual([expected]);
     });
 });
 

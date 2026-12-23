@@ -51,7 +51,7 @@ These names are the only accepted values. Numbers and `urgent` are rejected.
 - **`markdown`**: detected from the message. Set it to `false` to show the text exactly as written.
 - **`click`**: the link opened when the notification is tapped.
 - **`actions`**: up to 3 buttons. Each needs `"action": "view"`, a `label` and an `http(s)` `url`. If you leave `actions` out, links in the message become buttons.
-- **`attach`**: a link to an image or file. If you leave it out, the first image linked in the message is attached. The user's device downloads it on its own, so when the message repeats text you don't trust, set `attach` to `""`. With `attach`, the message can be at most 4096 bytes. **`filename`** names the attachment.
+- **`attach`**: a link to an image or file. If you leave it out, the first image linked in the message is attached, unless the user turned that off. The user's device downloads it on its own, so when the message repeats text you don't trust, set `attach` to `""` and `markdown` to `false`. With `attach`, the message can be at most 4096 bytes. **`filename`** names the attachment.
 - **`icon`**: a link to a PNG or JPEG shown next to the notification.
 - **`email`**: `true` also emails the notification to the address the user configured. Use it only when they ask for an email.
 
@@ -70,15 +70,24 @@ These names are the only accepted values. Numbers and `urgent` are rejected.
 
 ## Where it goes
 
-The user decides the server and topic. `topic` and `url` are only offered when they allow a choice. If the tool doesn't list them, don't send them: they would be ignored. A `url` is only a server's address, such as `https://ntfy.example.com`, never a path. If `topic` lists allowed values, pick the one that fits and never guess another. `accessToken` is only for a server or topic whose token the user gave you for that purpose; normally the configured token is used.
+The user decides the server and topic.
+
+**If the tool has `profile`**, the user has more than one destination. Its description says what each one is for.
+
+- Pick the one that fits what the user asked for: "tell the team" isn't for their own phone. If nothing points to another one, leave `profile` out; the default is used.
+- Don't send anything private to a profile that others can read.
+- `topic` only works for a profile whose description lists topics. `accessToken` only works together with `profile`.
+- If a call fails, don't send it through another profile unless the user asks.
+
+`topic` and `url` are only offered when the user allows a choice. If the tool doesn't list them, don't send them: they would be ignored or refused. A `url` is only a server's address, such as `https://ntfy.example.com`, never a path. If `topic` lists allowed values, pick the one that fits and never guess another. `accessToken` is only for a server or topic whose token the user gave you for that purpose; normally the configured token is used.
 
 ## If it fails
 
 Read the error, and don't retry in a loop.
 
 - **Authentication failed**: `NTFY_TOKEN` is missing, wrong, or has no access to this topic. Tell the user, and don't ask them to paste a token in the chat. If you passed a `url`, the configured token isn't sent there.
-- **Not confirmed**: do what the error says. If the connection broke, it was probably delivered: look for it with `ntfy_me_fetch` before you send it again. Otherwise the server address is wrong or redirects: tell the user, because sending again won't help.
+- **Not confirmed**: do what the error says. If it says that the notification may have been delivered, look for it with `ntfy_me_fetch` before you send it again, with the same `profile`, `topic`, `url` and `accessToken` if you passed them. If `ntfy_me_fetch` gives an error too, tell the user in the chat instead of sending it again. If the answer didn't come from ntfy, the server address is wrong or redirects: tell the user, because sending again won't help.
+- **Status code 502, 503, 504, 520 or 524**: it may have been delivered too, because a proxy in front of ntfy can lose the answer. Look for it first in the same way.
 - **Not an answer from ntfy** (`ntfy_me_fetch`): the same problem with the server address. It doesn't mean there are no messages.
 - **The error mentions the email**: send it again with `email` set to `false`, and tell the user the email didn't go out.
 - **Could not connect**: the server is unreachable. Try once more later, then tell the user in the chat.
-- **The request to the server failed after connecting**: it may have been delivered. Don't send it twice.

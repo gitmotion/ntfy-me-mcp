@@ -1,3 +1,12 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const lineFormat = new AsyncLocalStorage<(message: string) => string>();
+
+/** Changes every line that is logged because of `work`, also what comes after an await in it. */
+export function withLogFormat<T>(format: (message: string) => string, work: () => T): T {
+  return lineFormat.run(format, work);
+}
+
 /**
  * Removes credentials from text before it's logged: bearer token values and
  * URL userinfo (`scheme://user:pass@`).
@@ -50,15 +59,20 @@ export class Logger {
     return Logger.instance;
   }
 
+  private write(level: string, message: string): void {
+    const format = lineFormat.getStore();
+    console.error(`[NTFYME-LOG-${level}]: ${format ? format(message) : message}`);
+  }
+
   public info(message: string): void {
-    console.error(`[NTFYME-LOG-INFO]: ${message}`);
+    this.write("INFO", message);
   }
 
   public warn(message: string): void {
-    console.error(`[NTFYME-LOG-WARNING]: ${message}`);
+    this.write("WARNING", message);
   }
 
   public error(message: string): void {
-    console.error(`[NTFYME-LOG-ERROR]: ${message}`);
+    this.write("ERROR", message);
   }
 }

@@ -1,5 +1,5 @@
 import { domainToUnicode } from "node:url";
-import { isSameLink, readLinks } from "./links.js";
+import { hasPlainHost, isSameLink, readLinks } from "./links.js";
 import { NTFY_MAX_ACTIONS, validateActionUrl } from "./validation.js";
 /**
  * Whether a link in a message gets a button: the rules for one the agent asks for
@@ -12,8 +12,8 @@ function getsButton(url) {
     catch {
         return false;
     }
-    // The dot as written, because a URL parser reads "http://123" as 0.0.0.123.
-    return /^https?:\/\/[^/?#:]*\.[^/?#:.]/i.test(url) && !/\.localhost\.?$/.test(new URL(url).hostname);
+    const { hostname } = new URL(url);
+    return hasPlainHost(url) && /\.[^.]/.test(hostname) && !/\.localhost\.?$/.test(hostname);
 }
 /** The site's name for the label: "github" or "münchen.de". */
 function describeSite(url) {

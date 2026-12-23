@@ -4,6 +4,7 @@ startCommand:
   type: stdio
   configSchema:
     # JSON Schema defining the configuration options for the MCP.
+    # For one destination: the form has no fields for profiles (NTFY_PROFILE_<NAME>_URL and so on).
     type: object
     required:
       - topic
@@ -39,6 +40,10 @@ startCommand:
         type: boolean
         default: false
         description: Email every notification unless a call opts out (needs email)
+      autoAttach:
+        type: boolean
+        default: true
+        description: Attach the first image linked in a message. Off also turns markdown images into links
   commandFunction:
     # A JS function that produces the CLI command based on the given config to start the MCP on stdio.
     |-
@@ -53,7 +58,8 @@ startCommand:
         config.allowTopicOverride === true ? { NTFY_ALLOW_TOPIC_OVERRIDE: 'true' } : {},
         config.allowUrlOverride === true ? { NTFY_ALLOW_URL_OVERRIDE: 'true' } : {},
         config.email ? { NTFY_EMAIL: config.email } : {},
-        config.emailDefault === true ? { NTFY_EMAIL_DEFAULT: 'true' } : {}
+        config.emailDefault === true ? { NTFY_EMAIL_DEFAULT: 'true' } : {},
+        config.autoAttach === false ? { NTFY_AUTO_ATTACH: 'false' } : {}
       )
     })
   exampleConfig:

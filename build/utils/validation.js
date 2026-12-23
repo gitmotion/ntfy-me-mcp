@@ -196,6 +196,13 @@ export function isSameOrigin(url, otherUrl) {
     }
 }
 /**
+ * The server that answered, if a redirect led to another one. Only its scheme and host:
+ * it chose the rest of its address itself.
+ */
+export function getOtherServer(response, requestedUrl) {
+    return response.redirected && !isSameOrigin(response.url, requestedUrl) ? URL.parse(response.url)?.origin : undefined;
+}
+/**
  * Detects unresolved client-side input placeholders such as ${input:ntfy_token}.
  * The server cannot inspect editor config directly, but it can identify placeholder
  * values that were passed through unchanged.
@@ -252,25 +259,63 @@ const CONNECT_PHASE_CODES = new Set([
     "EHOSTUNREACH",
     "ENETUNREACH",
     "UND_ERR_CONNECT_TIMEOUT",
+    // Without a system call, only for a server that closes during the TLS handshake (#103).
+    "ECONNRESET",
 ]);
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_|^ERR_TLS_|^ERR_SSL_/;
-function isConnectPhaseError(code) {
-    return CONNECT_PHASE_CODES.has(code) || TLS_ERROR_CODE_PATTERN.test(code);
+/**
+ * Whether a network failure came before there was a connection. The system call says
+ * more than the code: ETIMEDOUT, for example, can also end a connection that was made.
+ * undici's and OpenSSL's errors have only a code.
+ */
+function isConnectPhaseError(cause, code) {
+    // One failed attempt to connect for each of the server's addresses (#103).
+    if (cause instanceof AggregateError) {
+        return true;
+    }
+    return cause.syscall === undefined
+        ? CONNECT_PHASE_CODES.has(code) || TLS_ERROR_CODE_PATTERN.test(code)
+        : cause.syscall === "connect" || cause.syscall === "getaddrinfo";
 }
 /**
- * Extracts the error code from a native `fetch` network failure
- * (`TypeError: fetch failed` with a `cause.code`), if it looks like a plain
- * Node error identifier.
+ * Reads a native `fetch` network failure (`TypeError: fetch failed` with a
+ * `cause.code`), if the code looks like a plain Node error identifier.
+ *
+ * @returns The code, and whether there was a connection when it failed
  */
-function getNetworkErrorCode(error) {
+function getNetworkFailure(error) {
     if (!(error instanceof TypeError) || error.message !== "fetch failed") {
         return undefined;
     }
     const cause = error.cause;
-    const code = typeof cause === "object" && cause !== null
-        ? cause.code
+    if (typeof cause !== "object" || cause === null) {
+        return undefined;
+    }
+    const { code } = cause;
+    return typeof code === "string" && ERROR_CODE_PATTERN.test(code)
+        ? { code, wasConnected: !isConnectPhaseError(cause, code) }
         : undefined;
-    return typeof code === "string" && ERROR_CODE_PATTERN.test(code) ? code : undefined;
+}
+/**
+ * The error code if the connection broke before an answer arrived. ntfy may have got
+ * the request by then (#103).
+ */
+export function getBrokenConnectionCode(error) {
+    const failure = getNetworkFailure(error);
+    return failure?.wasConnected ? failure.code : undefined;
+}
+// undici's names for an answer it can't make sense of. The first one often has no code.
+const UNREADABLE_ANSWER_ERRORS = new Set([
+    "HTTPParserError",
+    "HeadersOverflowError",
+    "ResponseContentLengthMismatchError",
+]);
+/** Whether something answered, but not with valid HTTP. A proxy can spoil ntfy's answer (#103). */
+export function isUnreadableAnswer(error) {
+    return (error instanceof TypeError &&
+        error.message === "fetch failed" &&
+        error.cause instanceof Error &&
+        UNREADABLE_ANSWER_ERRORS.has(error.cause.name));
 }
 /** Native `fetch` gives up after 20 redirects, without an error code. */
 function isRedirectLoop(error) {
@@ -288,11 +333,11 @@ function isRedirectLoop(error) {
  * @returns A sanitized error message string
  */
 export function sanitizeErrorMessage(error, fallbackMessage) {
-    const networkErrorCode = getNetworkErrorCode(error);
-    if (networkErrorCode) {
-        return isConnectPhaseError(networkErrorCode)
-            ? `${fallbackMessage}: could not connect to the ntfy server (${networkErrorCode})`
-            : `${fallbackMessage}: the request to the ntfy server failed (${networkErrorCode})`;
+    const networkFailure = getNetworkFailure(error);
+    if (networkFailure) {
+        return networkFailure.wasConnected
+            ? `${fallbackMessage}: the request to the ntfy server failed (${networkFailure.code})`
+            : `${fallbackMessage}: could not connect to the ntfy server (${networkFailure.code})`;
     }
     if (isRedirectLoop(error)) {
         return `${fallbackMessage}: the server keeps redirecting.${REDIRECT_FOLLOWED_HINT}`;
@@ -320,7 +365,9 @@ export function sanitizeErrorMessage(error, fallbackMessage) {
             error.message.startsWith("Failed to send ntfy notification: not confirmed.") ||
             error.message.startsWith("Failed to fetch ntfy messages. Status code:") ||
             error.message.startsWith("Failed to fetch ntfy messages: not an answer from ntfy.") ||
-            error.message.startsWith("Failed to fetch ntfy messages: the connection broke")) {
+            error.message.startsWith("Failed to fetch ntfy messages: the connection broke") ||
+            error.message.startsWith("Failed to fetch ntfy messages: no complete answer within") ||
+            error.message.startsWith("Failed to fetch ntfy messages: the answer is larger than")) {
             return error.message;
         }
         return fallbackMessage;

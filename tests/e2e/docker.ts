@@ -17,6 +17,13 @@ const NO_RATE_LIMITS = {
     NTFY_VISITOR_TOPIC_CREATION_LIMIT_BURST: "0",
 };
 
+// Without a file, ntfy keeps messages in one table in memory and answers 500 ("database
+// table is locked") when two requests meet there, as they do when test files run in parallel.
+const CACHE_FILE = {
+    NTFY_CACHE_FILE: "/tmp/cache.db",
+    NTFY_CACHE_STARTUP_QUERIES: "pragma journal_mode = WAL; pragma busy_timeout = 15000;",
+};
+
 /** Every e2e container carries this label, so leftovers are easy to find and remove. */
 export const E2E_LABEL = "ntfy-me-e2e";
 
@@ -46,7 +53,7 @@ export async function ensureImage(): Promise<void> {
 
 /** Starts `ntfy serve` on a free loopback port and waits until it's healthy. */
 export async function startNtfy(name: string, env: Record<string, string> = {}): Promise<string> {
-    const envArgs = Object.entries({ ...NO_RATE_LIMITS, ...env }).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
+    const envArgs = Object.entries({ ...NO_RATE_LIMITS, ...CACHE_FILE, ...env }).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
     await docker(
         "run", "-d", "--rm", "--name", name, "--label", E2E_LABEL,
         "-p", "127.0.0.1::80", ...envArgs, NTFY_IMAGE, "serve"

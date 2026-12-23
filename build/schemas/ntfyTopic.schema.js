@@ -26,9 +26,11 @@ export function createOptionalNtfyTopicSchema(description) {
  * to the agent as a plain JSON-schema enum. Surrounding whitespace is trimmed
  * and a blank value means "not provided" (the default topic), like the other
  * optional inputs.
+ *
+ * @param error What to say about any other topic, instead of zod's own text
  */
-export function createAllowedTopicSchema(topics, description) {
+export function createAllowedTopicSchema(topics, description, error) {
     return z
-        .preprocess((value) => (typeof value === "string" ? value.trim() || undefined : value), z.enum(topics).optional())
+        .preprocess((value) => (typeof value === "string" ? value.trim() || undefined : value), z.enum(topics, error).optional())
         .describe(description);
 }
