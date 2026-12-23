@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { DESTINATION_SETTINGS } from "../src/utils/profiles.js";
 
 const root = new URL("../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
@@ -8,15 +9,17 @@ const source = readdirSync(new URL("src/", root), { recursive: true, encoding: "
     .filter((path) => path.endsWith(".ts"))
     .map((path) => read(`src/${path}`))
     .join("\n");
-const envReads = [...source.matchAll(/process\.env(?:\.|\[["'])(NTFY_[A-Z_]+)/g)].map(([, name]) => name);
-const envVars = [...new Set(envReads)];
+// A destination's settings are read through a typed list, the others by their name.
+const envReads = [...source.matchAll(/\benv(?:\.|\[["'])(NTFY_[A-Z_]+)/g)].map(([, name]) => name);
+const envVars = [...new Set([...DESTINATION_SETTINGS.map((name) => `NTFY_${name}`), ...envReads])];
 
 describe("docs stay in step with the code (#61)", () => {
     it("finds the env vars the server reads", () => {
         expect(envVars).toEqual(expect.arrayContaining(["NTFY_TOPIC", "NTFY_URL", "NTFY_TOKEN"]));
-        // A read in another form, such as destructuring, would go unnoticed. The three other
-        // uses decide whether the settings come from the environment or from ./.env.
-        expect(source.match(/process\.env\b/g)).toHaveLength(envReads.length + 3);
+        // A read in another form, such as destructuring, would go unnoticed. Of the four other uses,
+        // three decide whether the settings come from the environment or from ./.env, and one
+        // hands them to readDestination.
+        expect(source.match(/process\.env\b(?!\.NTFY_)/g)).toHaveLength(4);
     });
 
     it.each([

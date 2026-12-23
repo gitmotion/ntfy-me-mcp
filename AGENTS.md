@@ -40,7 +40,7 @@ Before you finish, run `npm run build`, `npm run typecheck` and `npm test`, and 
 
 ```
 src/
-  index.ts                 startup: env loading, NTFY_TOPIC/NTFY_URL validation and unresolved-token check (both exit), tool registration, stdio transport
+  index.ts                 startup: env loading, exit when a setting can't work, tool registration, stdio transport
   schemas/                 Zod schemas, one per domain object or tool input
     notifyTool.schema.ts     ntfy_me input
     fetchTool.schema.ts      ntfy_me_fetch input
@@ -55,6 +55,7 @@ src/
     messages.ts            fetchMessages(): poll request, NDJSON parsing, schema-validated messages
     validation.ts          security-sensitive checks: URL scheme, topic rules, view-action links, same-origin check, error sanitization
     env.ts                 parseBooleanEnv() for on/off env vars, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
+    profiles.ts            readDestination(): reads and checks a server with its topics, token and email; DESTINATION_SETTINGS lists its settings
     links.ts               readLinks(): every http(s) link in a message, whole and in order. The only place that decides where a link ends (#78)
     actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
     attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
@@ -93,13 +94,13 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 - **Never reflect raw user or server text in error messages.** Errors go through `sanitizeErrorMessage`, which passes through only messages that start with an allow-listed prefix and replaces everything else with a generic fallback. When you add a new user-facing error, add its fixed prefix to the allow-list and keep any interpolated values safe (validated or constant).
 - Treat fetched ntfy messages as untrusted. They're parsed with `messageDataSchema.safeParse`, never trusted raw. Their content is returned to the model on purpose (that's the tool's job), so don't add anything that acts on it.
 - Never log tokens. `Authorization` headers are built in place and must not be logged.
-- **The operator owns the destination.** The topic is `NTFY_TOPIC` unless `NTFY_TOPICS_ALLOWLIST` lists others (then only those, enforced by the schema enum and again in `resolveTopic`, and it wins over the override) or `NTFY_ALLOW_TOPIC_OVERRIDE=true`, and the server is `NTFY_URL` unless `NTFY_ALLOW_URL_OVERRIDE=true`. When an override is off, its parameter is left out of the tool schemas (`create*ToolInputSchema`) and the handler ignores it. The configured `NTFY_TOKEN` is only ever sent to `NTFY_URL`'s origin (`isSameOrigin`). An email recipient is a destination too: it only comes from `NTFY_EMAIL`, never from a tool argument (`yes` is the address of the account that sends the request, so it needs `NTFY_TOKEN`, not a per-call `accessToken`), is never logged, and goes only to `NTFY_URL`'s origin, so a request that carries it doesn't follow redirects (#25). Keep these properties when adding parameters that influence where a request goes. Never mix settings from the environment with settings from `./.env`.
+- **The operator owns the destination.** The topic is `NTFY_TOPIC` unless `NTFY_TOPICS_ALLOWLIST` lists others (then only those, enforced by the schema enum and again in `resolveTopic`, and it wins over the override) or `NTFY_ALLOW_TOPIC_OVERRIDE=true`, and the server is `NTFY_URL` unless `NTFY_ALLOW_URL_OVERRIDE=true`. When an override is off, its parameter is left out of the tool schemas (`create*ToolInputSchema`) and the handler ignores it. The configured `NTFY_TOKEN` is only ever sent to `NTFY_URL`'s origin (`isSameOrigin`). An email recipient is a destination too: it only comes from `NTFY_EMAIL`, never from a tool argument (`yes` is the address of the account that sends the request, so it needs `NTFY_TOKEN`, not a per-call `accessToken`), is never logged, and goes only to `NTFY_URL`'s origin, so a request that carries it doesn't follow redirects (#25). Keep these properties when adding parameters that influence where a request goes. Never mix settings from the environment with settings from `./.env`: clients start the server in the folder of the open project, so before 1.6.0 a project's `.env` could fill in a missing `NTFY_URL` and receive the notifications and the token (#86).
 
 ### Code conventions
 - ESM with `module: nodenext`. Relative imports **must** use the `.js` extension (`./utils/logger.js`).
 - TypeScript `strict`. No `any`; use `unknown` and narrow it.
 - Prefer schema-derived types (`z.infer<typeof schema>`) over hand-written interfaces when a Zod schema already defines the shape.
-- Keep the split: schemas in `src/schemas/`, ntfy-specific security checks in `validation.ts`, tool behavior in `toolHandlers.ts`, network and parsing for fetch in `messages.ts`, startup and registration in `index.ts`. Don't fold them back into one file.
+- Keep the split: schemas in `src/schemas/`, ntfy-specific security checks in `validation.ts`, a destination's settings in `profiles.ts`, tool behavior in `toolHandlers.ts`, network and parsing for fetch in `messages.ts`, startup and registration in `index.ts`. Don't fold them back into one file.
 - Optional tool inputs treat `""` as "not provided" (agents often send empty strings). The one exception is `attach`, where `""` turns image detection off (#27). Follow the existing helpers in `ntfyTopic.schema.ts` and `ntfyPriority.schema.ts` when you add optional enum or string inputs.
 - Handlers return both `content` (text for the model) and `structuredContent` (data), and set `isError: true` on failure.
 - **Header values go through `encodeHeaderValue`.** Node's `fetch` rejects header characters above U+00FF and sends Latin-1 as raw bytes. Every free-text ntfy parameter sent as a header must be wrapped so non-ASCII text arrives intact. Exceptions: `Authorization` (validated with `validateAccessToken`) and enum/boolean values such as `Priority`, `X-Priority` and `X-Markdown`. Query parameters go through `URLSearchParams`, never string concatenation. Log caught errors with `describeError()`, which redacts bearer values and URL credentials.
@@ -118,6 +119,8 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/validation.test.ts`: URL/topic rules and error sanitization
   - `tests/*Schema.test.ts`: schema behavior
   - `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities. `links.test.ts` reads everyday links in everyday surroundings: add a row there for a link that is read wrong
+  - `tests/profiles.test.ts`: every check of a destination's settings, and that no error repeats a value
+  - `tests/singleDestination.test.ts`: spawns the built server; compares tools, answers, requests and log with the stored output in `tests/fixtures`. After a change that is meant to show there, run it with `-u` and read the difference
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
   - `tests/install.test.ts`: the README's install buttons, the Claude Code plugin and the Claude Desktop manifest agree with the server; no link contains a token
