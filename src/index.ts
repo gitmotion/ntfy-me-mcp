@@ -11,13 +11,8 @@ import {
 import {
   createNotifyToolInputSchema,
 } from "./schemas/notifyTool.schema.js";
-import { parseBooleanEnv, parseTopicAllowlist } from "./utils/env.js";
-import {
-  hasUnresolvedPlaceholder,
-  isUnresolvedInputReference,
-  parseEmailRecipient,
-  validateStartupConfig,
-} from "./utils/validation.js";
+import { parseBooleanEnv } from "./utils/env.js";
+import { readDestination, type Destination } from "./utils/profiles.js";
 import { createToolHandlers } from "./utils/toolHandlers.js";
 
 import { Logger } from "./utils/logger.js";
@@ -56,22 +51,12 @@ const unusedSettings =
 
 const DEFAULT_NTFY_URL = "https://ntfy.sh";
 const NTFY_TOPIC = process.env.NTFY_TOPIC;
-const NTFY_URL = process.env.NTFY_URL || DEFAULT_NTFY_URL;
-const RAW_NTFY_TOKEN = process.env.NTFY_TOKEN?.trim() ?? "";
-const HAS_UNRESOLVED_TOKEN_INPUT = isUnresolvedInputReference(RAW_NTFY_TOKEN);
-// Any other ${…} the client didn't substitute (#46), e.g. ${env:NTFY_TOKEN}.
-const HAS_UNRESOLVED_TOKEN_PLACEHOLDER =
-  !HAS_UNRESOLVED_TOKEN_INPUT && hasUnresolvedPlaceholder(RAW_NTFY_TOKEN);
-const NTFY_TOKEN =
-  HAS_UNRESOLVED_TOKEN_INPUT || HAS_UNRESOLVED_TOKEN_PLACEHOLDER ? "" : RAW_NTFY_TOKEN;
 const NTFY_ALLOW_TOPIC_OVERRIDE = parseBooleanEnv(
   process.env.NTFY_ALLOW_TOPIC_OVERRIDE
 );
 const NTFY_ALLOW_URL_OVERRIDE = parseBooleanEnv(
   process.env.NTFY_ALLOW_URL_OVERRIDE
 );
-const NTFY_EMAIL_DEFAULT = parseBooleanEnv(process.env.NTFY_EMAIL_DEFAULT);
-const NTFY_AUTO_ATTACH = parseBooleanEnv(process.env.NTFY_AUTO_ATTACH, true);
 
 async function initializeServer() {
   if (unusedSettings.length > 0) {
@@ -90,33 +75,14 @@ async function initializeServer() {
     }
   }
 
-  // Validate before anything logs NTFY_URL (#30): a URL with embedded
-  // credentials must never reach stderr, which clients keep in log files.
-  let defaultTopic: string;
+  let destination: Destination;
   try {
-    defaultTopic = validateStartupConfig(NTFY_TOPIC, NTFY_URL).topic;
+    destination = readDestination(process.env, "NTFY_", DEFAULT_NTFY_URL);
   } catch (error) {
-    logger.error(error instanceof Error ? error.message : "Invalid NTFY_TOPIC or NTFY_URL. Exiting.");
+    logger.error(error instanceof Error ? error.message : "Invalid settings. Exiting.");
     process.exit(1);
   }
-
-  // stdin and stdout are the MCP JSON-RPC channel, so the server can't prompt
-  // for a token the client failed to substitute: say so and exit.
-  if (HAS_UNRESOLVED_TOKEN_INPUT) {
-    logger.error(
-      "NTFY_TOKEN is an unresolved ${input:…} reference: the server received the placeholder itself (from your MCP client config or ./.env) instead of your token. Set NTFY_TOKEN to the token itself (or to a reference your client resolves, such as an environment variable), or remove it for public topics. Exiting."
-    );
-    process.exit(1);
-  }
-
-  // Sent as a bearer token, a placeholder makes ntfy servers with auth enabled
-  // (ntfy.sh among them) answer 401 to every request, even on public topics.
-  if (HAS_UNRESOLVED_TOKEN_PLACEHOLDER) {
-    logger.error(
-      "NTFY_TOKEN contains an unresolved ${…} placeholder: your MCP client (or ./.env) passed the placeholder text instead of substituting it, and ntfy servers with auth enabled (such as ntfy.sh) reject it on every request. Set NTFY_TOKEN to the token itself (or to a reference your client resolves), or remove it for public topics. Exiting."
-    );
-    process.exit(1);
-  }
+  const { url: NTFY_URL, token: NTFY_TOKEN, allowedTopics, email, emailByDefault, autoAttach } = destination;
 
   if (NTFY_TOKEN) {
     logger.info(
@@ -128,17 +94,8 @@ async function initializeServer() {
     );
   }
 
-  // NTFY_TOPICS_ALLOWLIST (#34): when set, the agent may choose NTFY_TOPIC or
-  // one of these topics, and nothing else (this wins over the topic override).
-  let topicsAllowlist: string[];
-  try {
-    topicsAllowlist = parseTopicAllowlist(process.env.NTFY_TOPICS_ALLOWLIST);
-  } catch (error) {
-    logger.error(`${error instanceof Error ? error.message : String(error)} Exiting.`);
-    process.exit(1);
-  }
-  const allowedTopics =
-    topicsAllowlist.length > 0 ? [...new Set([defaultTopic, ...topicsAllowlist])] : [];
+  // With NTFY_TOPICS_ALLOWLIST (#34), the agent may choose NTFY_TOPIC or one of these
+  // topics, and nothing else (this wins over the topic override).
   const destinationPolicy = {
     allowTopicOverride: NTFY_ALLOW_TOPIC_OVERRIDE,
     allowUrlOverride: NTFY_ALLOW_URL_OVERRIDE,
@@ -167,43 +124,25 @@ async function initializeServer() {
       : `Server locked to NTFY_URL (${NTFY_URL}). Set NTFY_ALLOW_URL_OVERRIDE=true to let tools choose a server.`
   );
 
-  // NTFY_EMAIL (#25): the only address notifications can be emailed to. Never
-  // logged, and checked here because ntfy drops the whole notification when it
-  // rejects the address.
-  let emailRecipient: string | undefined;
-  try {
-    emailRecipient = parseEmailRecipient(process.env.NTFY_EMAIL);
-  } catch (error) {
-    logger.error(`${error instanceof Error ? error.message : "Invalid NTFY_EMAIL."} Exiting.`);
-    process.exit(1);
-  }
-  if (NTFY_EMAIL_DEFAULT && !emailRecipient) {
-    logger.error("NTFY_EMAIL_DEFAULT=true needs NTFY_EMAIL, the address to email. Exiting.");
-    process.exit(1);
-  }
-  if (emailRecipient === "yes" && !NTFY_TOKEN) {
-    logger.error("NTFY_EMAIL=yes needs NTFY_TOKEN: it means the address of the ntfy account the token belongs to. Exiting.");
-    process.exit(1);
-  }
-  if (emailRecipient) {
+  if (email) {
     logger.info(
-      NTFY_EMAIL_DEFAULT
+      emailByDefault
         ? "Every notification is also emailed to NTFY_EMAIL (NTFY_EMAIL_DEFAULT=true) unless a call sets email: false."
         : "Email enabled: tools can ask for a notification to be emailed to NTFY_EMAIL."
     );
   }
 
-  if (!NTFY_AUTO_ATTACH) {
+  if (!autoAttach) {
     logger.info("Images in a message aren't attached automatically: NTFY_AUTO_ATTACH isn't true, 1 or yes.");
   }
 
   const { handleNotifyTool, handleFetchTool } = createToolHandlers({
-    getDefaultTopic: () => NTFY_TOPIC,
+    getDefaultTopic: () => destination.topic,
     getDefaultUrl: () => NTFY_URL,
     getDefaultToken: () => NTFY_TOKEN,
-    getDefaultEmail: () => emailRecipient,
-    emailByDefault: NTFY_EMAIL_DEFAULT,
-    autoAttach: NTFY_AUTO_ATTACH,
+    getDefaultEmail: () => email,
+    emailByDefault,
+    autoAttach,
     ...destinationPolicy,
   });
 
@@ -224,7 +163,7 @@ async function initializeServer() {
     title: "Send ntfy notification",
     description:
       "Send a notification to the user via ntfy. Use this tool when the user asks to 'send a notification', 'notify me', 'send me an alert', 'message me', 'ping me', or any similar request. This tool is perfect for sending status updates, alerts, reminders, or notifications about completed tasks.",
-    inputSchema: createNotifyToolInputSchema({ ...destinationPolicy, autoAttach: NTFY_AUTO_ATTACH }),
+    inputSchema: createNotifyToolInputSchema({ ...destinationPolicy, autoAttach }),
   }, handleNotifyTool);
 
   server.registerTool("ntfy_me_fetch", {

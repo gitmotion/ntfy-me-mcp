@@ -40,7 +40,7 @@ Before you finish, run `npm run build`, `npm run typecheck` and `npm test`, and 
 
 ```
 src/
-  index.ts                 startup: env loading, NTFY_TOPIC/NTFY_URL validation and unresolved-token check (both exit), tool registration, stdio transport
+  index.ts                 startup: env loading, exit when a setting can't work, tool registration, stdio transport
   schemas/                 Zod schemas, one per domain object or tool input
     notifyTool.schema.ts     ntfy_me input
     fetchTool.schema.ts      ntfy_me_fetch input
@@ -55,6 +55,7 @@ src/
     messages.ts            fetchMessages(): poll request, NDJSON parsing, schema-validated messages
     validation.ts          security-sensitive checks: URL scheme, topic rules, view-action links, same-origin check, error sanitization
     env.ts                 parseBooleanEnv() for on/off env vars, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
+    profiles.ts            readDestination(): reads and checks a server with its topics, token and email; DESTINATION_SETTINGS lists its settings
     links.ts               readLinks(): every http(s) link in a message, whole and in order. The only place that decides where a link ends (#78)
     actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
     attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
@@ -118,6 +119,8 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/validation.test.ts`: URL/topic rules and error sanitization
   - `tests/*Schema.test.ts`: schema behavior
   - `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities. `links.test.ts` reads everyday links in everyday surroundings: add a row there for a link that is read wrong
+  - `tests/profiles.test.ts`: every check of a destination's settings, and that no error repeats a value
+  - `tests/singleDestination.test.ts`: spawns the built server; compares tools, answers, requests and log with the stored output in `tests/fixtures`. After a change that is meant to show there, run it with `-u` and read the difference
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
   - `tests/install.test.ts`: the README's install buttons, the Claude Code plugin and the Claude Desktop manifest agree with the server; no link contains a token
