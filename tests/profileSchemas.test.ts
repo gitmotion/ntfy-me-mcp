@@ -106,7 +106,9 @@ describe.each(tools)("%s with profiles (#43)", (_tool, createSchema, minimum) =>
     // Gemini CLI adds it to the schema of every tool, and sends it on.
     it("lets a client's own parameter through, but nothing with it", () => {
         expect(refusal({ profile: "work", wait_for_previous: true })).toBeUndefined();
-        expect(refusal({ profil: "work", wait_for_previous: true })).toMatch(/^Unknown parameter\./);
+        const message = refusal({ profil: "work", wait_for_previous: true });
+        expect(message).toMatch(/^Unknown parameter\./);
+        expect(message).not.toContain("wait_for_previous");
         expect(parameters(createSchema(both)).properties).not.toHaveProperty("wait_for_previous");
     });
 

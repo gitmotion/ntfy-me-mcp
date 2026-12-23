@@ -226,6 +226,10 @@ describe("parseProfiles", () => {
             }
         });
 
+        it.each(["NTFY_URL", "NTFY_DESCRIPTION"])("at a placeholder in main's %s", (name) => {
+            expect(failure({ ...MAIN, ...work(), [name]: "https://${SECRET}" })).toMatch(new RegExp(`^${name} contains an unresolved`));
+        });
+
         it.each(["URL", "TOPIC"])("when a profile has no %s", (name) => {
             expect(failure({ ...MAIN, ...work({ [name]: " " }) })).toMatch(new RegExp(`^NTFY_PROFILE_WORK_${name} environment variable is required`));
         });
@@ -268,6 +272,7 @@ describe("parseProfiles", () => {
             ["AUTO_ATTACH", "${SECRET}"],
             ["DESCRIPTION", "SECRET\nsecond line"],
             ["DESCRIPTION", "SECRET\u2028second line"],
+            ["DESCRIPTION", "SECRET\u2029second line"],
             ["DESCRIPTION", "SECRET\u0007"],
             ["DESCRIPTION", "é".repeat(201)],
         ])("at %s=%j, naming the profile's own setting", (name, value) => {

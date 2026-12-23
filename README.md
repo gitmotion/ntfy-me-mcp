@@ -499,7 +499,7 @@ For example, you get your notifications on your own ntfy server, and now want to
 }
 ```
 
-This is for Claude Code, VS Code (GitHub Copilot) and Copilot CLI. Other clients refer to the token's variable [in another way](#keeping-your-token-out-of-config-files), and in Claude Desktop the token itself has to be there.
+This is for Claude Code, VS Code (GitHub Copilot) and Copilot CLI. Set `WORK_NTFY_TOKEN` as shown in [Keeping your token out of config files](#keeping-your-token-out-of-config-files), with this name instead of `NTFY_TOKEN`. That section also shows how other clients refer to a variable. In Claude Desktop, the token itself has to be in the config.
 
 "Notify me when it's done" now goes to your phone, and "tell the team that the deploy is done" to `work`. Every answer says which profile was used.
 
@@ -516,7 +516,7 @@ This is for Claude Code, VS Code (GitHub Copilot) and Copilot CLI. Other clients
 - **Your settings without `PROFILE_` are the profile `main`.** It's the default, and it needs `NTFY_URL` too, even for ntfy.sh. If you don't want it, leave `NTFY_TOPIC` out and set `NTFY_DEFAULT_PROFILE`.
 - **Profiles share nothing.** One without a token sends without a token, even if another profile on the same server has one. Use a variable of its own for each token.
 - **Don't make a public topic the default.** Every call that names no profile goes there.
-- **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled setting, or a token your client didn't fill in. The log names the setting.
+- **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled setting, or a value your client didn't fill in. The log names the setting.
 - **`NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles.** List the topics in `…_TOPICS_ALLOWLIST` instead.
 
 The install buttons for Claude Code (a plugin) and Claude Desktop only have fields for one destination. To use profiles there, remove what the button installed and add the server to your config by hand, as in this section and in [Quickstart](#quickstart---mcp-server-configuration).
