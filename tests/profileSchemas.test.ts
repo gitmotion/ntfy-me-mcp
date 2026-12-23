@@ -123,7 +123,7 @@ describe("what ntfy_me says about images", () => {
     it("depends on every profile's setting", () => {
         expect(attach({})).toContain("If omitted, the first image in the message is attached. ");
         expect(attach({ NTFY_AUTO_ATTACH: "false", NTFY_PROFILE_WORK_AUTO_ATTACH: "false" })).toContain("If omitted, nothing is attached. ");
-        expect(attach({ NTFY_PROFILE_WORK_AUTO_ATTACH: "false" })).toContain("If omitted, the first image in the message is attached, but nothing with the profile work. ");
+        expect(attach({ NTFY_PROFILE_WORK_AUTO_ATTACH: "false" })).toContain("If omitted, the first image in the message is attached, but nothing with the profile work, where images in the message are sent as links. ");
     });
 });
 

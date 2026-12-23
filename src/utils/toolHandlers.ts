@@ -8,7 +8,7 @@ import {
 import { describeError, Logger } from "./logger.js";
 import { encodeHeaderValue } from "./headers.js";
 import { validateAccessToken } from "./validation.js";
-import { detectMarkdown } from "./markdown.js";
+import { detectMarkdown, replaceImagesWithLinks } from "./markdown.js";
 import { fetchMessages } from "./messages.js";
 import { processActions } from "./actions.js";
 import { detectImageUrl } from "./attachments.js";
@@ -344,8 +344,12 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
                 validateViewActions(actions);
             }
             const viewActions = actions || processActions(message, attachUrl);
-            const shouldUseMarkdown =
+            const wantsMarkdown =
                 markdown !== undefined ? markdown : detectMarkdown(message);
+            // Without automatic images, only as markdown if no app can load one from it (#88).
+            const markdownBody =
+                wantsMarkdown && !autoAttach ? replaceImagesWithLinks(message) : message;
+            const shouldUseMarkdown = wantsMarkdown && markdownBody !== undefined;
 
             if (shouldUseMarkdown) {
                 headers["X-Markdown"] = "true";
@@ -383,7 +387,7 @@ export function createToolHandlers(config: ToolHandlerConfig = {}) {
 
             const response = await fetch(cleanEndpoint, {
                 method: "POST",
-                body: message,
+                body: markdownBody ?? message,
                 headers,
                 // Only the operator's server may send the request on elsewhere, and
                 // never with X-Email: fetch would repeat it, as it only drops

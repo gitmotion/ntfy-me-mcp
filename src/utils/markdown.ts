@@ -102,3 +102,58 @@ export function detectMarkdown(message: string): boolean {
   // Fall back to the more thorough but slower parser-based approach
   return containsMarkdown(text);
 }
+
+// Knows what is code; the ntfy apps read this kind of markdown, without tables.
+const commonMark = new MarkdownIt('commonmark');
+
+// Not after a backslash, unless that one is escaped itself.
+const NOT_ESCAPED = String.raw`(?<!\\)((?:\\\\)*)`;
+// The image's address, which can hold a pair of parentheses, and its title.
+const TARGET = String.raw`[^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+(?:"[^"]*"|'[^']*'))?`;
+const IMAGE_IN_LINK = new RegExp(String.raw`${NOT_ESCAPED}\[\s*!\[([^[\]]*)\]\(${TARGET}\)\s*\](?=[([])`, 'g');
+const IMAGE = new RegExp(String.raw`${NOT_ESCAPED}!\[([^[\]]*)\](?=\()`, 'g');
+const IMAGE_START = new RegExp(String.raw`${NOT_ESCAPED}!\[`, 'g');
+
+/**
+ * Makes links of the images in a markdown message (#88). The ntfy web and Android apps
+ * load such an image as soon as the message is on screen, which tells whoever runs the
+ * image's server the device's IP address.
+ *
+ * No app can find an image in the result, however it reads markdown: an image starts
+ * with "![", which nothing can stand in for, and none is left that isn't escaped. (The
+ * apps leave HTML out, so an <img> loads nothing.)
+ *
+ * @param message The message, about to be sent as markdown
+ * @returns The message without images, or undefined if it has to be sent as plain text:
+ * "![" inside code can't be changed, and apps can disagree on what is code
+ */
+export function replaceImagesWithLinks(message: string): string | undefined {
+  // An image has its link behind it, "](", or somewhere else in the message, "]:".
+  const start = message.indexOf('![');
+  if (start < 0 || (message.indexOf('](', start) < 0 && !message.includes(']:'))) {
+    return message;
+  }
+
+  // As in detectMarkdown: no app renders a longer message, and reading it could take long.
+  if (message.length > NTFY_MESSAGE_SIZE_LIMIT) {
+    return undefined;
+  }
+
+  const code = commonMark
+    .parse(message, {})
+    .flatMap((token) => [token, ...(token.children ?? [])])
+    .filter(({ type }) => ['code_inline', 'code_block', 'fence'].includes(type));
+  if (code.some(({ content }) => content.includes('!['))) {
+    return undefined;
+  }
+
+  const describe = (_: string, before: string, alt: string) => `${before}[${alt.trim() ? alt : 'image'}]`;
+  const text = message
+    .replace(IMAGE_IN_LINK, describe)
+    .replace(IMAGE, describe)
+    // The rest reads the same with a backslash: "vec![1, 2]" is no image, and "![a][1]" becomes a link.
+    .replace(IMAGE_START, '$1\\![');
+  const isTooLong = (length: number) => length > NTFY_MESSAGE_SIZE_LIMIT;
+
+  return isTooLong(Buffer.byteLength(text)) && !isTooLong(Buffer.byteLength(message)) ? undefined : text;
+}

@@ -13,8 +13,8 @@ const createAttachSchema = (autoAttach: boolean, exceptProfiles: string[] = []) 
         validateAttachUrl,
         "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. " +
             (autoAttach
-                ? `If omitted, the first image in the message is attached${exceptProfiles.length > 0 ? `, but nothing with the profile ${exceptProfiles.join(" or ")}` : ""}. Set to "" to attach nothing. `
-                : "If omitted, nothing is attached. ") +
+                ? `If omitted, the first image in the message is attached${exceptProfiles.length > 0 ? `, but nothing with the profile ${exceptProfiles.join(" or ")}, where images in the message are sent as links` : ""}. Set to "" to attach nothing. `
+                : "If omitted, nothing is attached. Images in the message are sent as links. ") +
             "With an attachment, the message can be at most 4096 bytes"
     );
 

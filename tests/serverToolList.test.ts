@@ -228,7 +228,7 @@ describe("server tool list: automatic images (#74)", () => {
     it.each(["false", "off"])("says that nothing is attached on its own with NTFY_AUTO_ATTACH=%s", async (value) => {
         const { description, stderr } = await attachDescription({ NTFY_AUTO_ATTACH: value });
 
-        expect(description).toContain("If omitted, nothing is attached.");
+        expect(description).toContain("If omitted, nothing is attached. Images in the message are sent as links.");
         expect(description).not.toContain("first image");
         expect(stderr).toContain("Images in a message aren't attached automatically: NTFY_AUTO_ATTACH isn't true, 1 or yes.");
     });

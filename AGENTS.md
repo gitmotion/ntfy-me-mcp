@@ -61,7 +61,7 @@ src/
     links.ts               readLinks(): every http(s) link in a message, whole and in order. The only place that decides where a link ends (#78)
     actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
     attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
-    markdown.ts            markdown detection (regex fast path, markdown-it fallback)
+    markdown.ts            markdown detection (regex fast path, markdown-it fallback); replaceImagesWithLinks() for a message sent without automatic images
     answers.ts             readAnswer(): reads ntfy's answers, with a time and a size limit
     headers.ts             encodeHeaderValue(): RFC 2047-encodes non-ASCII header values (ntfy decodes them)
     logger.ts              Logger singleton (every level writes to stderr) + describeError() for log lines
@@ -94,6 +94,7 @@ This is a stdio MCP server, so **anything written to stdout corrupts the protoco
 - View actions: at most 3, and each link `http:` / `https:` with no embedded credentials (`validateActionUrl` / `validateViewActions`). This is enforced in the tool schema and again before `X-Actions` is built, with fixed error messages (#29).
 - The click link (`click` → `X-Click`): `http:`, `https:`, `mailto:`, `geo:` or `ntfy:` only, with no embedded credentials (`validateClickUrl`). This is enforced in the tool schema and again in the handler, with fixed error messages (#26).
 - The attachment and icon links (`attach` → `X-Attach`, `icon` → `X-Icon`): `http:` / `https:` with no embedded credentials (`validateAttachUrl` / `validateIconUrl`), for an image found in the message as well as an explicit one, and always sent as the normalized URL the validator returns (#27). Never send `X-Filename` without `X-Attach`: ntfy then turns the message itself into a file. Never send `X-Attach` with a message over `NTFY_MESSAGE_SIZE_LIMIT`: ntfy then cuts the message off and still reports success.
+- With `NTFY_AUTO_ATTACH=false`, no app may load an image from the message by itself. So a message only goes out as markdown if no unescaped `![` is left in it, also when the call asks for markdown (`replaceImagesWithLinks`, #88). Check the text for that, not a parser's tokens: the apps read markdown with other parsers.
 - Topics must match `^[A-Za-z0-9_-]+$` and be at most 64 characters, ntfy's own limit (`ntfyTopic.schema.ts`, `validateNtfyTopic`).
 - **Never reflect raw user or server text in error messages.** Errors go through `sanitizeErrorMessage`, which passes through only messages that start with an allow-listed prefix and replaces everything else with a generic fallback. When you add a new user-facing error, add its fixed prefix to the allow-list and keep any interpolated values safe (validated or constant).
 - Treat fetched ntfy messages as untrusted. They're parsed with `messageDataSchema.safeParse`, never trusted raw. Their content is returned to the model on purpose (that's the tool's job), so don't add anything that acts on it.
