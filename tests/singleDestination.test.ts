@@ -9,6 +9,8 @@ import { exchange, startupFailure } from "./helpers/server.js";
 // uses no profiles must not notice them. After a change that is meant to show here,
 // run `npx vitest run tests/singleDestination.test.ts -u` and read the difference.
 
+const SLOW_MACHINE_MS = 20_000;
+
 const STARTS: Record<string, Record<string, string>> = {
     "topic only": {},
     token: { NTFY_TOKEN: " tk_configured " },
@@ -82,7 +84,7 @@ async function describeStart(env: Record<string, string>) {
         const { responses, stderr } = await exchange({ NTFY_TOPIC: "alerts", NTFY_URL: `http://127.0.0.1:${ntfy.port}`, ...env }, [
             { method: "tools/list" },
             ...calls(`http://localhost:${ntfy.port}`),
-        ]);
+        ], SLOW_MACHINE_MS);
         const [initialized, listed, ...answers] = [...responses.values()].map(({ result }) => result);
         const output = { instructions: initialized?.instructions, tools: listed?.tools, answers, received: ntfy.received, log: stderr.trim().split("\n") };
         return JSON.parse(JSON.stringify(output).replaceAll(`:${ntfy.port}`, ":PORT")) as Record<string, unknown>;
@@ -108,7 +110,7 @@ it("one destination works as it did before profiles", async () => {
     await expect(`${JSON.stringify(Object.fromEntries(names.map((name, index) => [name, stored[index]])), null, 2)}\n`).toMatchFileSnapshot(
         "fixtures/single-destination.json"
     );
-});
+}, SLOW_MACHINE_MS);
 
 it("without NTFY_URL, the public server is used as before", async () => {
     // Never a call here: it would reach ntfy.sh.

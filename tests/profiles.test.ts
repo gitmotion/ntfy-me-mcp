@@ -85,6 +85,19 @@ describe("readDestination", () => {
     });
 });
 
+describe("readDestination with several mistakes", () => {
+    it("reports them one at a time, in the order it always had", () => {
+        const env: Record<string, string> = { ...settings("NTFY_", { TOPIC: "", URL: "x", TOKEN: "${input:x}", TOPICS_ALLOWLIST: ",,", EMAIL: "me" }) };
+        const fixes = { NTFY_TOPIC: "alerts", NTFY_URL: "https://ntfy.example.com", NTFY_TOKEN: "", NTFY_TOPICS_ALLOWLIST: "", NTFY_EMAIL: "" };
+
+        for (const [name, fixed] of Object.entries(fixes)) {
+            expect(() => readDestination(env, "NTFY_", DEFAULT_URL)).toThrow(new RegExp(`^(Invalid )?${name}\\b`));
+            env[name] = fixed;
+        }
+        expect(readDestination(env, "NTFY_", DEFAULT_URL).topic).toBe("alerts");
+    });
+});
+
 describe("renameSettings", () => {
     it("gives every setting the profile's prefix", () => {
         const text = "NTFY_URL NTFY_TOPIC NTFY_TOPICS_ALLOWLIST NTFY_TOKEN NTFY_EMAIL=yes NTFY_EMAIL_DEFAULT NTFY_AUTO_ATTACH.";

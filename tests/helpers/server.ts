@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,9 +19,10 @@ export type JsonRpcResponse = {
 };
 
 export function spawnServer(extraEnv: Record<string, string>) {
-    return spawn(process.execPath, [entry], {
-        // Run outside the repo so a contributor's local .env can't change the flags.
-        cwd: tmpdir(),
+    // An empty folder, so that no .env can change the settings.
+    const cwd = mkdtempSync(join(tmpdir(), "ntfy-me-test-"));
+    const child = spawn(process.execPath, [entry], {
+        cwd,
         env: {
             PATH: process.env.PATH,
             NTFY_TOPIC: "tool_list_probe",
@@ -31,13 +33,20 @@ export function spawnServer(extraEnv: Record<string, string>) {
         },
         stdio: ["pipe", "pipe", "pipe"],
     });
+    child.once("close", () => rmSync(cwd, { recursive: true, force: true }));
+    return child;
 }
 
 /**
  * Initializes an MCP session, sends `requests` one after the other (ids from 2), and
  * returns the responses by id (1 is the answer to initialize) and the server's log.
+ * The default limit is shorter than vitest's, so that a failure shows the log.
  */
-export async function exchange(extraEnv: Record<string, string>, requests: Array<{ method: string; params?: object }>) {
+export async function exchange(
+    extraEnv: Record<string, string>,
+    requests: Array<{ method: string; params?: object }>,
+    limitMs = 4000
+) {
     const child = spawnServer(extraEnv);
     const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
     let stderr = "";
@@ -47,7 +56,7 @@ export async function exchange(extraEnv: Record<string, string>, requests: Array
     try {
         await new Promise<void>((resolve, reject) => {
             let buffer = "";
-            const timer = setTimeout(() => reject(new Error(`missing JSON-RPC responses: ${stderr}`)), 4000);
+            const timer = setTimeout(() => reject(new Error(`missing JSON-RPC responses: ${stderr}`)), limitMs);
             const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
             child.stdout.on("data", (chunk) => {
                 buffer += chunk;
@@ -55,6 +64,7 @@ export async function exchange(extraEnv: Record<string, string>, requests: Array
                 buffer = lines.pop() ?? "";
                 for (const line of lines.filter(Boolean)) {
                     const message = JSON.parse(line) as JsonRpcResponse;
+                    if (typeof message.id !== "number") continue; // a notification
                     responses.set(message.id, message);
                     if (message.id === 1) {
                         send({ jsonrpc: "2.0", method: "notifications/initialized" });
