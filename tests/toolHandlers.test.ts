@@ -310,6 +310,49 @@ describe("createToolHandlers", () => {
             expect(await errorFor("https://ntfy.sh/other")).toMatch(/set the NTFY_TOKEN environment variable\.$/);
         });
 
+        it.each([502, 503, 504, 520, 524])("warns against sending again when a proxy may have lost ntfy's answer: %i (#103)", async (status) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+
+            expect((await buildHandlers().handleNotifyTool(notify)).structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: ${status}. ntfy didn't confirm it, so it may or may not have been delivered. Check with ntfy_me_fetch before sending it again.`
+            );
+        });
+
+        it.each<[string, Parameters<typeof buildHandlers>[0], object, object, string]>([
+            ["with an email", { getDefaultEmail: () => "me@example.com" }, { email: true }, {}, ""],
+            ["after a redirect", {}, {}, { redirected: true }, ""],
+            ["to another topic", { allowTopicOverride: true }, { topic: "team" }, {}, " and the same topic"],
+            ["to another topic of the allowlist", { allowedTopics: ["team"] }, { topic: "team" }, {}, " and the same topic"],
+            ["to another server", { allowUrlOverride: true }, { url: "https://other.example.com" }, {}, " and the same url"],
+            [
+                "to another server's topic, with a token",
+                { allowTopicOverride: true, allowUrlOverride: true },
+                { topic: "team", url: "https://other.example.com", accessToken: "tk_call" },
+                {},
+                " and the same topic, url and accessToken",
+            ],
+            ["with blank arguments", { allowTopicOverride: true, allowUrlOverride: true }, { topic: "", url: " ", accessToken: "" }, {}, ""],
+        ])("says where to look for a notification sent %s (#103)", async (_name, config, input, answer, place) => {
+            mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status: 502, ...answer }));
+
+            const result = await buildHandlers(config).handleNotifyTool({ ...notify, ...input });
+
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            expect(result.structuredContent.error).toBe(
+                `Failed to send ntfy notification. Status code: 502. ntfy didn't confirm it, so it may or may not have been delivered. Check with ntfy_me_fetch${place} before sending it again.`
+            );
+        });
+
+        it("adds nothing to any other status that refuses the notification (#103)", async () => {
+            const { handleNotifyTool } = buildHandlers();
+
+            for (let status = 400; status < 600; status++) {
+                if ([401, 403, 502, 503, 504, 520, 524].includes(status)) continue;
+                mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status }));
+                expect((await handleNotifyTool(notify)).structuredContent.error).toBe(`Failed to send ntfy notification. Status code: ${status}`);
+            }
+        });
+
         it.each([400, 413, 429, 500, 507])("doesn't blame a redirect for a %i", async (status) => {
             mockFetch.mockResolvedValueOnce(createResponse({ ok: false, status, redirected: true }));
 

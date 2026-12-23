@@ -117,13 +117,17 @@ describe("ntfy_me with profiles (#43)", () => {
         expect(result).toMatchObject({ isError: true, structuredContent: { success: false, error: text(result) } });
     });
 
-    it("says where to look for a message that may have arrived", async () => {
-        const broken = new ReadableStream({ start: (controller) => controller.error(new TypeError("terminated")) });
-        fetchMock.mockImplementation(async () => new Response(broken));
+    it.each<[string, () => Promise<Response>]>([
+        ["the answer broke off", async () => new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) }))],
+        ["the connection broke before it (#103)", () => Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) }))],
+        ["a proxy may have lost it (#103)", async () => answer("", { status: 502 })],
+    ])("says where to look for a message that may have arrived: %s", async (_name, respond) => {
+        fetchMock.mockImplementation(respond);
 
         expect(text(await send({ profile: "work", topic: "deploys" }))).toContain(
             "Check with ntfy_me_fetch and the same profile and topic before sending it again."
         );
+        expect(text(await send({}))).toContain("Check with ntfy_me_fetch and the same profile before sending it again.");
     });
 
     it("doesn't confirm the topic of a profile that has only one", async () => {

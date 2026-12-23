@@ -329,30 +329,73 @@ const CONNECT_PHASE_CODES = new Set([
     "EHOSTUNREACH",
     "ENETUNREACH",
     "UND_ERR_CONNECT_TIMEOUT",
+    // Without a system call, only for a server that closes during the TLS handshake (#103).
+    "ECONNRESET",
 ]);
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_|^ERR_TLS_|^ERR_SSL_/;
 
-function isConnectPhaseError(code: string): boolean {
-    return CONNECT_PHASE_CODES.has(code) || TLS_ERROR_CODE_PATTERN.test(code);
+/**
+ * Whether a network failure came before there was a connection. The system call says
+ * more than the code: ETIMEDOUT, for example, can also end a connection that was made.
+ * undici's and OpenSSL's errors have only a code.
+ */
+function isConnectPhaseError(cause: { syscall?: unknown }, code: string): boolean {
+    // One failed attempt to connect for each of the server's addresses (#103).
+    if (cause instanceof AggregateError) {
+        return true;
+    }
+
+    return cause.syscall === undefined
+        ? CONNECT_PHASE_CODES.has(code) || TLS_ERROR_CODE_PATTERN.test(code)
+        : cause.syscall === "connect" || cause.syscall === "getaddrinfo";
 }
 
 /**
- * Extracts the error code from a native `fetch` network failure
- * (`TypeError: fetch failed` with a `cause.code`), if it looks like a plain
- * Node error identifier.
+ * Reads a native `fetch` network failure (`TypeError: fetch failed` with a
+ * `cause.code`), if the code looks like a plain Node error identifier.
+ *
+ * @returns The code, and whether there was a connection when it failed
  */
-function getNetworkErrorCode(error: unknown): string | undefined {
+function getNetworkFailure(error: unknown): { code: string; wasConnected: boolean } | undefined {
     if (!(error instanceof TypeError) || error.message !== "fetch failed") {
         return undefined;
     }
 
     const cause: unknown = error.cause;
-    const code =
-        typeof cause === "object" && cause !== null
-            ? (cause as { code?: unknown }).code
-            : undefined;
+    if (typeof cause !== "object" || cause === null) {
+        return undefined;
+    }
 
-    return typeof code === "string" && ERROR_CODE_PATTERN.test(code) ? code : undefined;
+    const { code } = cause as { code?: unknown };
+    return typeof code === "string" && ERROR_CODE_PATTERN.test(code)
+        ? { code, wasConnected: !isConnectPhaseError(cause, code) }
+        : undefined;
+}
+
+/**
+ * The error code if the connection broke before an answer arrived. ntfy may have got
+ * the request by then (#103).
+ */
+export function getBrokenConnectionCode(error: unknown): string | undefined {
+    const failure = getNetworkFailure(error);
+    return failure?.wasConnected ? failure.code : undefined;
+}
+
+// undici's names for an answer it can't make sense of. The first one often has no code.
+const UNREADABLE_ANSWER_ERRORS = new Set([
+    "HTTPParserError",
+    "HeadersOverflowError",
+    "ResponseContentLengthMismatchError",
+]);
+
+/** Whether something answered, but not with valid HTTP. A proxy can spoil ntfy's answer (#103). */
+export function isUnreadableAnswer(error: unknown): boolean {
+    return (
+        error instanceof TypeError &&
+        error.message === "fetch failed" &&
+        error.cause instanceof Error &&
+        UNREADABLE_ANSWER_ERRORS.has(error.cause.name)
+    );
 }
 
 /** Native `fetch` gives up after 20 redirects, without an error code. */
@@ -377,11 +420,11 @@ export function sanitizeErrorMessage(
     error: unknown,
     fallbackMessage: string
 ): string {
-    const networkErrorCode = getNetworkErrorCode(error);
-    if (networkErrorCode) {
-        return isConnectPhaseError(networkErrorCode)
-            ? `${fallbackMessage}: could not connect to the ntfy server (${networkErrorCode})`
-            : `${fallbackMessage}: the request to the ntfy server failed (${networkErrorCode})`;
+    const networkFailure = getNetworkFailure(error);
+    if (networkFailure) {
+        return networkFailure.wasConnected
+            ? `${fallbackMessage}: the request to the ntfy server failed (${networkFailure.code})`
+            : `${fallbackMessage}: could not connect to the ntfy server (${networkFailure.code})`;
     }
 
     if (isRedirectLoop(error)) {
