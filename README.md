@@ -517,7 +517,7 @@ This is for Claude Code, VS Code (GitHub Copilot) and Copilot CLI. Set `WORK_NTF
 - **Your settings without `PROFILE_` are the profile `main`.** It's the default, and it needs `NTFY_URL` too, even for ntfy.sh. If you don't want it, leave `NTFY_TOPIC` out and set `NTFY_DEFAULT_PROFILE`.
 - **Profiles share nothing.** One without a token sends without a token, even if another profile on the same server has one. Use a variable of its own for each token. `NTFY_AUTO_ATTACH=false` only turns automatic images off for `main`, so set `NTFY_PROFILE_<NAME>_AUTO_ATTACH=false` for the others too.
 - **Don't make a public topic the default.** Every call that names no profile goes there.
-- **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled setting, or a value your client didn't fill in. The log names the setting. Only a blank token stops nothing: the log then says `without a token`.
+- **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled `NTFY_PROFILE_…` setting, or a placeholder your client didn't replace. The log names the setting. Not everything stops it: without a token, for example, it starts, and the log says `without a token`. So check the log once, as shown below.
 - **`NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles.** List the topics in `…_TOPICS_ALLOWLIST` instead.
 
 The install buttons for Claude Code (a plugin) and Claude Desktop only have fields for one destination. To use profiles there, remove what the button installed and add the server to your config by hand, as in this section and in [Quickstart](#quickstart---mcp-server-configuration).
@@ -769,7 +769,7 @@ Its `mcp.json` uses `servers` instead of `mcpServers`, and can ask for the token
     </tr>
     <tr>
       <td valign="top"><code>markdown</code></td>
-      <td valign="top">Boolean to enable markdown formatting. Auto-detected when markdown syntax is present (headers, lists, code blocks, links, bold/italic) — no need to set explicitly. Can be overridden manually. With <code>NTFY_AUTO_ATTACH=false</code>, images in it are sent as links.</td>
+      <td valign="top">Boolean to enable markdown formatting. Auto-detected when markdown syntax is present (headers, lists, code blocks, links, bold/italic) — no need to set explicitly. Can be overridden manually. With <code>NTFY_AUTO_ATTACH=false</code> (with <a href="#profiles-several-places-to-send-to">profiles</a>, for each one), images in it are sent as links.</td>
       <td valign="top">No</td>
       <td valign="top">
         <i>Auto-detection: no configuration needed.</i><br/><br/>
