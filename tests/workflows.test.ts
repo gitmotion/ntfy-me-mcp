@@ -47,7 +47,7 @@ describe("GitHub workflows (#72)", () => {
             expect(Object.keys(jobs)).toEqual(["wait-for-tests", "build", "attach"]);
             expect(workflow.match(/contents: write/g)).toHaveLength(1);
             expect(jobs.attach).toContain("contents: write");
-            expect(jobs.attach.match(/^ +(?:run|uses): .*$/gm)?.join("\n")).not.toMatch(/\bnp[mx]\b|setup-node|checkout/);
+            expect(jobs.attach.replace(/^ *#.*$/gm, "")).not.toMatch(/\bnp[mx]\b|setup-node|checkout/);
             expect(jobs.build).not.toContain("secrets.");
             expect(jobs.build).toContain("persist-credentials: false");
         });
