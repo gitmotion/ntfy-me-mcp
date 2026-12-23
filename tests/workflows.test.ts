@@ -47,9 +47,18 @@ describe("GitHub workflows (#72)", () => {
             expect(Object.keys(jobs)).toEqual(["wait-for-tests", "build", "attach"]);
             expect(workflow.match(/contents: write/g)).toHaveLength(1);
             expect(jobs.attach).toContain("contents: write");
-            expect(jobs.attach).not.toMatch(/npm|npx|node|checkout/);
+            expect(jobs.attach.match(/^ +(?:run|uses): .*$/gm)?.join("\n")).not.toMatch(/\bnp[mx]\b|setup-node|checkout/);
             expect(jobs.build).not.toContain("secrets.");
             expect(jobs.build).toContain("persist-credentials: false");
+        });
+
+        it("is handed over to that job, which needs no checkout to attach it", () => {
+            const artifact = (job: string) => /-artifact@.*\n +with:\n +name: (\S+)/.exec(job)?.[1];
+
+            expect(jobs.attach).toContain("needs: build\n");
+            expect(artifact(jobs.build)).toBe("bundle");
+            expect(artifact(jobs.attach)).toBe("bundle");
+            expect(jobs.attach).toContain('--repo "$GITHUB_REPOSITORY"');
         });
     });
 });

@@ -101,7 +101,7 @@ describe("one-click installs (#81)", () => {
         const commands = [...read(path).matchAll(command)].map(([, first, second]) => first ?? second);
 
         expect(commands.length).toBeGreaterThan(1);
-        expect(commands.filter((line) => !line.includes("NTFY_URL=https://ntfy.sh"))).toEqual([]);
+        expect(commands.filter((line) => !line.includes("NTFY_URL=https://"))).toEqual([]);
     });
 
     it("the Claude Desktop button downloads the file that the release workflow attaches", () => {

@@ -75,7 +75,7 @@ CI (`.github/workflows/build-and-test.yml`) runs on every push and pull request:
 Releases are cut by the maintainer. Publishing a GitHub release tagged `vX.Y.Z` triggers:
 
 - `publish-npm.yml`: waits for `build-and-test`, syncs `package.json` to the tag version, builds, and runs `npm publish --provenance`.
-- `publish-mcpb.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `ntfy-me-mcp.mcpb` (`npm run bundle`) and attaches it to the release. The README's Claude Desktop button downloads it from the latest release.
+- `publish-mcpb.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `ntfy-me-mcp.mcpb` (`npm run bundle`) and attaches it to the release. The README's Claude Desktop button downloads it from the latest release. If a release has no bundle, run the workflow manually with the release's tag.
 - `publish-docker.yml`: waits for `build-and-test`, syncs `package.json` to the release tag, then builds `linux/amd64` + `linux/arm64` images and pushes `X.Y.Z`, `latest` and `sha-<commit>` to Docker Hub and GHCR, and updates the Docker Hub page from `docker/README.md`. If only that last step fails, the run stays green with a warning. To retry it, or to test a new `DOCKERHUB_TOKEN`, run the workflow manually from the branch whose `docker/README.md` should go live: a manual run pushes no image, and fails if the page can't be updated. On ordinary pushes and PRs it only builds, as a check.
 
 Contributors don't need to bump the version in their PRs.

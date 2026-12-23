@@ -30,6 +30,7 @@
 | Claude Code | Run `/plugin install ntfy-me --marketplace gitmotion/ntfy-me-mcp` in Claude Code 2.1.275 or newer. It asks for your topic, server and token, and includes the [`ntfy-me` skill](#agent-skills). If you added this server before, first run `claude mcp remove ntfy-me-mcp` in a terminal. Otherwise Claude Code keeps using that entry and ignores what you fill in here. |
 | Codex | Run `codex mcp add ntfy-me-mcp --env "NTFY_TOPIC=<your-topic>" --env NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp`, with your topic in place of `<your-topic>`. |
 
+- **Node.js 24 or newer** is needed for all of these except Claude Desktop.
 - **Your topic:** on ntfy.sh, anyone who knows it can read it and publish to it, so choose one that is hard to guess. Until `<your-topic>` is replaced, the server doesn't start.
 - **Your own ntfy server:** also replace `https://ntfy.sh` with its address.
 - **A protected topic:** in VS Code, Grok Build and Codex, add your access token as shown in [Keeping your token out of config files](#keeping-your-token-out-of-config-files).

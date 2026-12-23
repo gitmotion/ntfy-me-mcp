@@ -49,6 +49,7 @@ describe("docs stay in step with the code (#61)", () => {
         const slugs = [...readme.replace(/^```.*?^```/gms, "").matchAll(/^#{1,6} (.+)$/gm)].map(([, heading]) =>
             heading
                 .replace(/<[^>]+>/g, "")
+                .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
                 .trim()
                 .toLowerCase()
                 .replace(/[^\p{L}\p{N}_\- ]/gu, "")
