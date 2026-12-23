@@ -181,7 +181,7 @@ export async function fetchMessages(options) {
         const isFromNtfy = lines.length > 0
             ? lines.some((line) => ntfyEventSchema.safeParse(line).success) ||
                 // The start of the only message, cut off on the way.
-                (hasNtfyFormat && isCutOff(rawResponse, lines) && rawResponse.startsWith('{"id":"'))
+                (hasNtfyFormat && lines.length === 1 && isCutOff(rawResponse, lines) && rawResponse.startsWith('{"id":"'))
             : hasNtfyFormat;
         if (!isFromNtfy) {
             throw new Error('Failed to fetch ntfy messages: not an answer from ntfy.' + (describeRedirect(response) || NOT_NTFY_HINT));
@@ -191,15 +191,13 @@ export async function fetchMessages(options) {
         const incomplete = describeMissing(response, rawResponse, lines, messages);
         if (lines.length === 0 && !incomplete)
             return null;
-        // Organize messages by topic
-        const messageRecords = {};
-        messages.filter((message) => message !== undefined).forEach((data) => {
-            const topic = data.topic;
-            if (!messageRecords[topic])
-                messageRecords[topic] = [];
-            messageRecords[topic].push(data);
-        });
-        return { topics: messageRecords, ...(incomplete && { incomplete }) };
+        // Without a prototype, which would have a "constructor" before any topic of that name.
+        const topics = Object.create(null);
+        for (const message of messages) {
+            if (message)
+                (topics[message.topic] ??= []).push(message);
+        }
+        return { topics, ...(incomplete && { incomplete }) };
     }
     catch (error) {
         logger.error('Failed to fetch messages from ntfy server.');

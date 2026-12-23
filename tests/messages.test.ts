@@ -250,6 +250,7 @@ describe("fetchMessages", () => {
         // Broken lines tell nothing, even if they start like ntfy's (#96).
         '{"id":"abc",\n{"id":"def",\n',
         '{"id":"abc","time":1,"event":"mess\n',
+        '{"id":"abc",\n{"id":"def",',
     ])(
         "fails on an answer that isn't from ntfy, instead of reporting an empty topic: %j (#69)",
         async (text) => {
@@ -272,6 +273,27 @@ describe("fetchMessages", () => {
             mockFetch.mockResolvedValueOnce(createResponse({ text, contentType }));
             await expect(fetchMessages(options)).rejects.toThrow("not an answer from ntfy.");
         }
+    });
+
+    it("takes a line that breaks off for the start of a message only if ntfy sent it (#96)", async () => {
+        const options = { url: "https://ntfy.sh", topic: "alerts" };
+        const text = '{"id":"abc","ti';
+        mockFetch.mockResolvedValueOnce(createResponse({ text }));
+        await expect(fetchMessages(options)).resolves.toMatchObject({ topics: {}, incomplete: expect.stringContaining("broke off") as string });
+
+        mockFetch.mockResolvedValueOnce(createResponse({ text, contentType: "application/json" }));
+        await expect(fetchMessages(options)).rejects.toThrow("not an answer from ntfy.");
+    });
+
+    // Names that every JavaScript object already has.
+    it.each(["constructor", "toString", "__proto__"])("returns the messages of a topic named %s (#96)", async (topic) => {
+        const message = { id: "a", time: 1, event: "message", topic };
+        mockFetch.mockResolvedValueOnce(createResponse({ text: JSON.stringify(message) }));
+
+        const result = await fetchMessages({ url: "https://ntfy.sh", topic });
+
+        expect(Object.entries(result?.topics ?? {})).toEqual([[topic, [message]]]);
+        expect(JSON.stringify(result?.topics)).toBe(JSON.stringify({ [topic]: [message] }));
     });
 
     it("accepts an answer that only says a message was deleted", async () => {
