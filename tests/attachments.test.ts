@@ -86,6 +86,14 @@ describe("detectImageUrl (#27)", () => {
         });
     });
 
+    // Lower case, as every browser does: "xn--mnchen-psa.de" for "MÜNCHEN.de" doesn't exist (#82).
+    it("finds the host of an image written in capitals", () => {
+        const image = "https://MÜNCHEN.de/Bild_ä.png";
+
+        expect(detectImageUrl(`![s](${image})`)).toBe("https://xn--mnchen-3ya.de/Bild_%C3%A4.png");
+        expect(detectImageUrl(`See ${image}`)).toBe("https://xn--mnchen-3ya.de/Bild_%C3%A4.png");
+    });
+
     it("keeps parentheses inside a markdown image link", () => {
         expect(detectImageUrl("![logo](https://example.com/Logo_(2026).png)")).toBe(
             "https://example.com/Logo_(2026).png"

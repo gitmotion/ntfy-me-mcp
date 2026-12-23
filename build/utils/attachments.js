@@ -1,9 +1,11 @@
 import MarkdownIt from "markdown-it";
-import { readLinks } from "./links.js";
+import { encodeLink, readLinks } from "./links.js";
 import { validateAttachUrl } from "./validation.js";
 const IMAGE_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
 // Knows what is an image and what is code; links in the text come from readLinks.
 const parser = new MarkdownIt();
+// Its own encoder keeps capitals such as "Ü" in a host, which then can't be found (#82).
+parser.normalizeLink = encodeLink;
 // A name without a dot, *.localhost and this machine's own addresses: seen from a
 // phone, never the machine the agent meant. Matched without trailing dots; the URL
 // parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.

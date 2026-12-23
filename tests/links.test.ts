@@ -179,6 +179,7 @@ describe("readLinks (#78)", () => {
         ["with a Japanese word between", "https://a.io/1とhttps://a.io/2.png", ["https://a.io/1", "https://a.io/2.png"]],
         ["with a middle dot between", "https://a.io/1・https://a.io/2", ["https://a.io/1", "https://a.io/2"]],
         ["with the scheme doubled", "https://https://a.io/1", ["https://a.io/1"]],
+        ["in the same angle brackets", "<https://a.io/1,https://a.io/2>", ["https://a.io/1", "https://a.io/2"]],
     ])("separates links %s", (_name, text, links) => {
         expect(linksIn(text)).toEqual(links);
     });
@@ -273,6 +274,23 @@ describe("readLinks (#78)", () => {
         "https://example.com/a東京%20b",
         "https://example.com/JR東日本2/route",
         "https://example.com/aที่นี่/b",
+        // Every kind of file that a name with a comma can end in, and a long name.
+        ...["png", "jpg", "jpeg", "gif", "webp", "svg", "htm", "html", "pdf", "PNG"].map((type) => `https://example.com/a,b.${type}`),
+        `https://example.com/a,${"long-name-".repeat(9)}.png`,
+        // What can follow a short ending after an apostrophe, if the link goes on.
+        ...["/ok", "?a=1", "#a", "=1", "&a=1", "%20ok", "+ok", "-ok", "_ok", "'ok/x"].map((rest) => `https://example.com/it's${rest}`),
+        // A French or Italian article or pronoun, joined to its word (#82).
+        "https://fr.wikipedia.org/wiki/L'amour",
+        "https://fr.wikipedia.org/wiki/L’amour",
+        "https://fr.wikipedia.org/wiki/Aujourd'hui",
+        "https://fr.wikipedia.org/wiki/Robe_d'été",
+        "https://example.com/Ce_qu'elle",
+        "https://example.com/l'eau",
+        // Brackets that end a parameter (#82).
+        "https://example.com/api?ids[]",
+        "https://example.com/api?sort=up&ids[]",
+        "https://example.com/api?ids=[1]",
+        "https://example.com/api?ids=[1]&sort=[2]",
     ])("keeps the name in %s", (link) => {
         expect(linksIn(`See ${link}.`)).toEqual([asRead(link)]);
     });
@@ -317,11 +335,42 @@ describe("readLinks (#78)", () => {
         ["请打开https://example.com/run/12查看详情，附件report.pdf", "https://example.com/run/12"],
         ["https://example.com/run/12で失敗しました。画像はerror.pngです", "https://example.com/run/12"],
         ["https://example.com/run/12,failed→report.html", "https://example.com/run/12"],
+        ["https://example.com/run/12[]", "https://example.com/run/12"],
+        ["https://example.com/list?ids[]=1[]", "https://example.com/list?ids[]=1"],
+        ["https://example.com/list?page[the_log]", "https://example.com/list?page"],
         ["url: https://example.com/x?a=1,status: 500", "https://example.com/x?a=1"],
         ["_See https://example.com/title,1.html_", "https://example.com/title,1.html"],
         ["https://example.com/v1.5,failed", "https://example.com/v1.5"],
         ["__See https://example.com/x_ now", "https://example.com/x_"],
         ["https://example.com/?a=1,", "https://example.com/?a=1"],
+        // Quotes that are escaped end a link too, whatever file name follows (#82).
+        ["&#39;https://example.com/run/12&#39;,&#39;a.png&#39;", "https://example.com/run/12"],
+        ["https://example.com/run/12,&#39;a.png&#39;", "https://example.com/run/12"],
+        ["&quot;https://example.com/run/12&quot;,&quot;a.png&quot;", "https://example.com/run/12"],
+        ["{\\'a\\':\\'https://example.com/run/12\\',\\'b\\':\\'a.png\\'}", "https://example.com/run/12"],
+        // The next field has the same mark with the same space, not only the same mark (#82).
+        ["Link: https://example.com/?var-host=a,b:c", "https://example.com/?var-host=a,b:c"],
+        ["Dashboard: https://example.com/?var-host=web,db:9100", "https://example.com/?var-host=web,db:9100"],
+        ["url:https://example.com/x?a=1,status:500", "https://example.com/x?a=1"],
+        ["url = https://example.com/x?a=1,status = 500", "https://example.com/x?a=1,status"],
+        // Angle brackets show where a link ends (#82).
+        ["<https://example.com/a,b>", "https://example.com/a,b"],
+        ["<https://example.com/a,b>; rel=next", "https://example.com/a,b"],
+        ["<https://example.com/hi!>", "https://example.com/hi!"],
+        ["<https://example.com/run[1]>", "https://example.com/run[1]"],
+        ["<https://example.com/a,failed|the run>", "https://example.com/a"],
+        ["<https://example.com/a|run>", "https://example.com/a"],
+        ["x <https://example.com/a,b and y> 1", "https://example.com/a"],
+        // A short word after an apostrophe that is no such article.
+        ["https://example.com/x's page", "https://example.com/x"],
+        ["https://example.com/x'e git", "https://example.com/x"],
+        ["https://example.com/x'in sonucu", "https://example.com/x"],
+        ["https://example.com/x'den sonra", "https://example.com/x"],
+        ["https://example.com/run'daki hata", "https://example.com/run"],
+        ["https://example.com/run'inden", "https://example.com/run"],
+        // Longer than a quick look: the text before a link, and what stands in brackets behind it.
+        [`_${"See ".repeat(60)}https://example.com/x_`, "https://example.com/x"],
+        [`https://example.com/run[${"note-".repeat(7)}]`, "https://example.com/run"],
     ])("reads only the link in %s", (text, link) => {
         expect(linksIn(text)).toEqual([link]);
     });
@@ -342,7 +391,7 @@ describe("readLinks (#78)", () => {
 
     it.each([
         ...["http://", "http://a.co,", "http://a.co/(a", "http://a.co/&amp;", "http://a.co/\\_", "http://a.co/東"].map((part) => [part, ""]),
-        ...["](<http://a.co ", "](http://a.co", "_a http://a.co/_ ", "http://a.co/x[", "http://a.co/x,a_b,"].map((part) => [part, ""]),
+        ...["<http://a.co/x", "<http://a.co/x,", "http://a.co/l'", "http://a.co/x,&#39;", "](<http://a.co ", "](http://a.co", "_a http://a.co/_ ", "http://a.co/x[", "http://a.co/x,a_b,"].map((part) => [part, ""]),
         ["1東", "/x"],
         ["(", ")"],
         ["東", ".a"],
