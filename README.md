@@ -100,6 +100,7 @@ The server includes intelligent features like automatic URL detection for creati
 - 🔑 **Input Masking**: Securely store your ntfy token in your vs config!
 - 📨 **Email**: Also send notifications to your email address (needs an ntfy server with email enabled)
 - 🌐 **Self-hosted Support**: Works with both ntfy.sh and self-hosted ntfy instances
+- 🧭 **Profiles**: Reach [several ntfy servers](#profiles-several-places-to-send-to) from one server entry; the agent picks the right one by name
 
 ## Table of Contents
 
@@ -1030,6 +1031,7 @@ ntfy-me-mcp treats every tool argument as untrusted, because it comes from a mod
   - `NTFY_ALLOW_TOPIC_OVERRIDE=true` and `NTFY_ALLOW_URL_OVERRIDE=true` opt back in to any topic or server, independently. If `NTFY_TOPICS_ALLOWLIST` is also set, it wins over `NTFY_ALLOW_TOPIC_OVERRIDE`.
   - A per-call `url` can only be a server's address, such as `https://ntfy.example.com`. A path is rejected and that server's redirects aren't followed, because ntfy has other addresses that publish to any topic or email anyone.
   - Even with url overrides on, `NTFY_TOKEN` and `NTFY_EMAIL` are only ever sent to the `NTFY_URL` server. Other servers get no credentials unless the call supplies its own `accessToken`.
+  - With [profiles](#profiles-several-places-to-send-to), the agent can only choose between the destinations you set up. Each token and email address only goes to its own profile's server. A call with an unknown profile, or with a topic of another one, is refused before a request is made. The agent can still choose the wrong profile, so give each a clear description, and don't make a public topic the default.
 - **Attachments and icons:** ntfy doesn't download these links; the devices receiving the notification do, often as soon as it arrives. So the link must be reachable from them, and whoever runs the linked server learns the device's IP address and anything the agent put in the link. The device makes that request to any address it can reach, your ntfy server and home network included. Only `http://` and `https://` links without embedded credentials are accepted. This applies to images found in the message too, so an agent that repeats untrusted text can attach an image from it; `attach: ""` prevents that for a call, and `NTFY_AUTO_ATTACH=false` for all of them. Neither stops the ntfy web and Android apps from loading an image written in markdown (`![alt](link)`) when the message is on screen. Only `markdown: false` in the call does.
 - **Tokens:** keep `NTFY_TOKEN` in an environment variable and [refer to it](#keeping-your-token-out-of-config-files) instead of writing it into a config file.
 
