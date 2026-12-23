@@ -44,7 +44,7 @@ Ask one question with a few fixed answers, and say what happens without a reply.
 - **If your question isn't in the list**, fetch a longer span. If it still isn't there, or you got no id, treat it as no answer.
 - Wait about 15 seconds before the first check, then 30 to 60 seconds between checks. Stop after the time you promised, 10 minutes or so.
 
-If you can choose a topic, ask and poll on the same one.
+If you can choose a `profile` or a `topic`, ask and poll with the same ones.
 
 ## 3. Read the answer
 

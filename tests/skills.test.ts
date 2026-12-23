@@ -77,18 +77,21 @@ describe("Agent Skills (#44)", () => {
     it("the client config starts the published server and only refers to the token", () => {
         const configs = skills.flatMap(({ examples }) => examples).filter(isClientConfig);
 
+        const config = (env: Record<string, string>, more = {}) => ({
+            mcpServers: { "ntfy-me-mcp": { type: "stdio", command: "npx", args: ["-y", packageJson.name], ...more, env } },
+        });
         expect(configs).toEqual([
-            {
-                mcpServers: {
-                    "ntfy-me-mcp": {
-                        type: "stdio",
-                        command: "npx",
-                        args: ["-y", packageJson.name],
-                        tools: ["*"],
-                        env: { NTFY_TOPIC: "<your-topic>", NTFY_URL: "https://ntfy.sh", NTFY_TOKEN: "${NTFY_TOKEN:-}" },
-                    },
-                },
-            },
+            config({ NTFY_TOPIC: "<your-topic>", NTFY_URL: "https://ntfy.sh", NTFY_TOKEN: "${NTFY_TOKEN:-}" }, { tools: ["*"] }),
+            // With a profile (#43).
+            config({
+                NTFY_URL: "https://ntfy.sh",
+                NTFY_TOPIC: "<your-topic>",
+                NTFY_DESCRIPTION: "My phone: personal messages",
+                NTFY_PROFILE_WORK_URL: "https://ntfy.work.example",
+                NTFY_PROFILE_WORK_TOPIC: "builds",
+                NTFY_PROFILE_WORK_TOKEN: "${WORK_NTFY_TOKEN:-}",
+                NTFY_PROFILE_WORK_DESCRIPTION: "The team: builds, deploys and incidents",
+            }),
         ]);
     });
 
@@ -118,7 +121,7 @@ describe("Agent Skills (#44)", () => {
             ...[...destination.matchAll(/`([a-zA-Z]+)`/g)].map(([, name]) => name),
         ];
 
-        expect([...new Set(defined)].sort()).toEqual(Object.keys(notifyToolInputSchema.shape).sort());
+        expect([...new Set(defined)].sort()).toEqual([...Object.keys(notifyToolInputSchema.shape), "profile"].sort());
     });
 
     // The rules a user relies on when installing a skill. Reword them freely, but not away.
@@ -178,7 +181,7 @@ describe("Agent Skills (#44)", () => {
     });
 
     it("skills only name settings the server reads", () => {
-        const settings = new Set(read(".env.example").match(/^NTFY_[A-Z_]+/gm));
+        const settings = new Set([...read(".env.example").matchAll(/^(?:# )?(NTFY_[A-Z_]+)=/gm)].map(([, name]) => name));
         const named = skills.flatMap(({ body }) => body.match(/\bNTFY_[A-Z_]+\b/g) ?? []);
 
         expect(named.filter((name) => !settings.has(name))).toEqual([]);

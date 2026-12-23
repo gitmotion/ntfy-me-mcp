@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DESTINATION_SETTINGS } from "../src/utils/profiles.js";
+import { DESTINATION_SETTINGS, parseProfiles } from "../src/utils/profiles.js";
 
 const root = new URL("../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
@@ -16,16 +16,16 @@ const envVars = [...new Set([...DESTINATION_SETTINGS.map((name) => `NTFY_${name}
 describe("docs stay in step with the code (#61)", () => {
     it("finds the env vars the server reads", () => {
         expect(envVars).toEqual(expect.arrayContaining(["NTFY_TOPIC", "NTFY_URL", "NTFY_TOKEN"]));
-        // A read in another form, such as destructuring, would go unnoticed. Of the four other uses,
-        // three decide whether the settings come from the environment or from ./.env, and one
-        // hands them to readDestination.
-        expect(source.match(/process\.env\b(?!\.NTFY_)/g)).toHaveLength(4);
+        // A read in another form, such as destructuring, would go unnoticed. Of the five other uses,
+        // three decide whether the settings come from the environment or from ./.env, and two
+        // hand them to readDestination and parseProfiles.
+        expect(source.match(/process\.env\b(?!\.NTFY_)/g)).toHaveLength(5);
     });
 
     it.each([
         ["README.md", /^\| `(NTFY_[A-Z_]+)` \|/gm],
         ["docker/README.md", /^\| `(NTFY_[A-Z_]+)` \|/gm],
-        [".env.example", /^(NTFY_[A-Z_]+)=/gm],
+        [".env.example", /^(?:# )?(NTFY_(?!PROFILE_)[A-Z_]+)=/gm],
         ["Dockerfile", /^# - (NTFY_[A-Z_]+):/gm],
     ])("%s has an entry for exactly the env vars the server reads", (path, entry) => {
         const documented = [...read(path).matchAll(entry)].map(([, name]) => name);
@@ -51,7 +51,8 @@ describe("docs stay in step with the code (#61)", () => {
             expect(form).toMatch(/^ {6}autoAttach:\n {8}type: boolean\n {8}default: true$/m);
         });
 
-        it("can set every env var the server reads", () => {
+        // Its form can't hold a list of unknown length, so it has no profiles.
+        it("can set every env var the server reads for one destination", () => {
             const { env } = toCommand({
                 topic: "t",
                 url: "https://ntfy.example.com",
@@ -64,7 +65,7 @@ describe("docs stay in step with the code (#61)", () => {
                 autoAttach: false,
             });
 
-            expect(Object.keys(env).sort()).toEqual([...envVars].sort());
+            expect(Object.keys(env).sort()).toEqual(envVars.filter((name) => !["NTFY_DESCRIPTION", "NTFY_DEFAULT_PROFILE"].includes(name)).sort());
             expect(env).toMatchObject({ NTFY_EMAIL_DEFAULT: "true", NTFY_AUTO_ATTACH: "false" });
         });
 
@@ -86,6 +87,25 @@ describe("docs stay in step with the code (#61)", () => {
         expect(examples).not.toEqual([]);
         for (const example of examples) {
             expect(() => JSON.parse(example), example).not.toThrow();
+        }
+    });
+
+    it("the README's example of profiles works, and logs what it says", () => {
+        const section = read("README.md").split("### Profiles: several places to send to")[1].split("\n### ")[0];
+        const example = JSON.parse(/^```json\n(.*?)^```/ms.exec(section)?.[1] ?? "") as { mcpServers: Record<string, { env: Record<string, string> }> };
+        const { env } = example.mcpServers["ntfy-me-mcp"];
+        const setup = parseProfiles({ ...env, NTFY_TOPIC: "alerts", NTFY_PROFILE_WORK_TOKEN: "tk_work" });
+
+        expect(setup?.warnings).toEqual([]);
+        expect(setup?.profiles.map(({ name, url, allowedTopics, token }) => [name, url, allowedTopics.length || 1, Boolean(token)])).toEqual([
+            ["main", "https://ntfy.home.example", 1, false],
+            ["work", "https://ntfy.work.example", 3, true],
+        ]);
+        expect(section).toContain("Profile main (default): https://ntfy.home.example, one topic, without a token,");
+        expect(section).toContain("Profile work: https://ntfy.work.example, 3 topics, with a token,");
+        // Every setting of a profile is in the table.
+        for (const name of DESTINATION_SETTINGS) {
+            expect(section).toMatch(new RegExp(`\\| \`.*_${name}\`.* \\|`));
         }
     });
 

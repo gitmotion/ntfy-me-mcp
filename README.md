@@ -133,6 +133,7 @@ The server includes intelligent features like automatic URL detection for creati
       <td><a href="#configuration">Configuration</a></td>
       <td>
         <a href="#environment-variables">Environment Variables</a><br/>
+        <a href="#profiles-several-places-to-send-to">Profiles</a><br/>
         <a href="#authentication">Authentication</a><br/>
         &nbsp;&nbsp;&nbsp;&nbsp;<a href="#keeping-your-token-out-of-config-files">↳ Keeping your token out of config files</a>
       </td>
@@ -467,6 +468,116 @@ All settings come from one place. A `.env` file in the folder the server starts 
 | `NTFY_EMAIL` | No | — | The address notifications can also be emailed to: one plain address (`user@example.com`), or `yes` for the verified address of the ntfy account `NTFY_TOKEN` belongs to (so it needs `NTFY_TOKEN`). The agent can ask for an email but never choose the address. An invalid value stops the server at startup. See [Email](#email) |
 | `NTFY_EMAIL_DEFAULT` | No | `false` | Set to `true` to email every notification unless a call passes `email: false`. Needs `NTFY_EMAIL`: without it the server stops at startup |
 | `NTFY_AUTO_ATTACH` | No | `true` | Set to `false` to stop attaching the first image linked in a message. The agent can still attach one with `attach`. Only `true`, `1` and `yes` keep it on; any other value turns it off |
+| `NTFY_DESCRIPTION` | No | — | Only used with [profiles](#profiles-several-places-to-send-to): one line that tells the agent when to use this destination |
+| `NTFY_DEFAULT_PROFILE` | No | `main` | Only used with [profiles](#profiles-several-places-to-send-to): the profile for calls that name none. Required when `NTFY_TOPIC` isn't set |
+
+### Profiles: several places to send to
+
+One server entry can hold several destinations, each with its own ntfy server, topics, token and email address. The agent picks one by name for each call. You need version 1.7.0 or newer.
+
+For example, you get your notifications on your own ntfy server, and now want to reach your team's server too. Keep what you have, and add the new one as a profile:
+
+```json
+{
+  "mcpServers": {
+    "ntfy-me-mcp": {
+      "command": "npx",
+      "args": ["-y", "ntfy-me-mcp"],
+      "env": {
+        "NTFY_URL": "https://ntfy.home.example",
+        "NTFY_TOPIC": "<your-topic>",
+        "NTFY_DESCRIPTION": "My phone: personal messages",
+
+        "NTFY_PROFILE_WORK_URL": "https://ntfy.work.example",
+        "NTFY_PROFILE_WORK_TOPIC": "builds",
+        "NTFY_PROFILE_WORK_TOPICS_ALLOWLIST": "deploys,oncall",
+        "NTFY_PROFILE_WORK_TOKEN": "${WORK_NTFY_TOKEN:-}",
+        "NTFY_PROFILE_WORK_DESCRIPTION": "The team: builds, deploys and incidents"
+      }
+    }
+  }
+}
+```
+
+"Notify me when it's done" now goes to your phone, and "tell the team that the deploy is done" to `work`. Every answer says which profile was used.
+
+| Setting | Required | Description |
+| --- | --- | --- |
+| `NTFY_PROFILE_<NAME>_URL` | Yes | The profile's ntfy server. It never falls back to ntfy.sh |
+| `NTFY_PROFILE_<NAME>_TOPIC` | Yes | The topic for calls that name none |
+| `NTFY_PROFILE_<NAME>_DESCRIPTION` | Recommended | One line, up to 200 characters. The agent chooses by it, so say what belongs there |
+| `NTFY_PROFILE_<NAME>_TOPICS_ALLOWLIST` | No | More topics the agent may use, separated by commas |
+| `NTFY_PROFILE_<NAME>_TOKEN` | No | Access token, only ever sent to this profile's server |
+| `NTFY_PROFILE_<NAME>_EMAIL`, `…_EMAIL_DEFAULT`, `…_AUTO_ATTACH` | No | As [above](#environment-variables), for this profile |
+
+- **Names:** the agent sees `WORK` as `work` and `MY_TEAM` as `my-team`. Use capital letters, digits and single underscores. `MAIN` and `DEFAULT` are taken.
+- **Your settings without `PROFILE_` are the profile `main`.** It's the default, and it needs `NTFY_URL` too, even for ntfy.sh. If you don't want it, leave `NTFY_TOPIC` out and set `NTFY_DEFAULT_PROFILE`.
+- **Profiles share nothing.** One without a token sends without a token, even if another profile on the same server has one.
+- **Don't make a public topic the default.** Every call that names no profile goes there.
+- **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled setting, or a token your client didn't fill in. The log names the setting.
+- **`NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles.** List the topics in `…_TOPICS_ALLOWLIST` instead.
+
+**Check it once.** Versions before 1.7.0 ignore profiles and send everything to `NTFY_TOPIC`. The server's log has a line for every profile:
+
+```text
+Profile main (default): https://ntfy.home.example, one topic, without a token, without an email address.
+Profile work: https://ntfy.work.example, 3 topics, with a token, without an email address.
+```
+
+In Claude Code, `claude --debug-file ntfy.log mcp list` writes it to `ntfy.log`. In VS Code, run **MCP: List Servers**, choose the server, then **Show Output**. Claude Desktop keeps it in `~/Library/Logs/Claude` (macOS) or `%APPDATA%\Claude\logs` (Windows).
+
+<details>
+<summary>Codex, Docker and other ways to pass the settings</summary>
+
+**Codex**, in `~/.codex/config.toml`. The token stays in the environment variable of the same name:
+
+```toml
+[mcp_servers.ntfy-me-mcp]
+command = "npx"
+args = ["-y", "ntfy-me-mcp"]
+env_vars = ["NTFY_PROFILE_WORK_TOKEN"]
+
+[mcp_servers.ntfy-me-mcp.env]
+NTFY_URL = "https://ntfy.home.example"
+NTFY_TOPIC = "<your-topic>"
+NTFY_PROFILE_WORK_URL = "https://ntfy.work.example"
+NTFY_PROFILE_WORK_TOPIC = "builds"
+NTFY_PROFILE_WORK_DESCRIPTION = "The team: builds, deploys and incidents"
+```
+
+**Docker** only passes on the variables you name. Add a `-e` for every setting, or put them all in a file and use `--env-file`:
+
+```json
+{
+  "mcpServers": {
+    "ntfy-me-mcp": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--env-file", "/home/you/ntfy.env", "gitmotion/ntfy-me-mcp:latest"]
+    }
+  }
+}
+```
+
+**Tokens:** how to refer to a variable depends on the client, see [Keeping your token out of config files](#keeping-your-token-out-of-config-files). Use one variable per profile.
+
+</details>
+
+<details>
+<summary>Asking you before one profile is used</summary>
+
+An agent can choose the wrong profile, and one that has read hostile text could be talked into it. Claude Code 2.1.352 and newer can ask you first, for example before anything goes to the profile `public`. In `~/.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "ask": ["mcp__ntfy-me-mcp__ntfy_me(profile:public)"]
+  }
+}
+```
+
+The rule only sees a profile that the call names, so don't make that profile the default. Other clients can only ask for a whole tool. If you want "always allow" for one destination and not for another, use one server entry for each instead of profiles.
+
+</details>
 
 ### Email
 
