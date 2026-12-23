@@ -116,6 +116,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
   - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
+  - `tests/workflows.test.ts`: every action is pinned to a commit with its version, and the image gets the release's version
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)
   - `tests/stdout.test.ts`: spawns the built server; stdout stays JSON-RPC-only, an unresolved `${input:…}` or other `${…}` `NTFY_TOKEN` exits without touching stdin or stdout, an invalid `NTFY_TOPIC` / `NTFY_URL` exits before `NTFY_URL` is logged, `./.env` is loaded (as UTF-8), and no `DOTENV_*` variable can override the client's env or change which file is read
 - Any change to tool handlers, schemas, validation or fetch parsing needs new or updated tests in the matching file.
@@ -147,4 +148,5 @@ When you review a change (including as Copilot code review), check:
 - **Pull requests target `dev`** (or `testing`), never `main`. `main` is protected and receives `dev` through a maintainer PR.
 - Fill in `.github/PULL_REQUEST_TEMPLATE.md`.
 - Keep PRs focused, one issue per PR where practical.
-- Releases are cut by the maintainer: publishing a GitHub release `vX.Y.Z` triggers `publish-npm.yml`, which syncs `package.json` to the tag and publishes with provenance, and `publish-docker.yml`, which builds multi-arch images and pushes to Docker Hub and GHCR. Don't bump the version or tag releases in a feature PR unless asked.
+- When a PR is merged into `dev`, label the issue it fixes `ready for release`. The issue stays open until `dev` reaches `main`.
+- Releases are cut by the maintainer: publishing a GitHub release `vX.Y.Z` triggers `publish-npm.yml`, which syncs `package.json` to the tag and publishes with provenance, and `publish-docker.yml`, which syncs it the same way, builds multi-arch images and pushes to Docker Hub and GHCR. Don't bump the version or tag releases in a feature PR unless asked.
