@@ -77,7 +77,7 @@ build/                     compiled output; COMMITTED to git (see below)
 
 **Request flow for `ntfy_me_fetch`:** the same resolution and validation → `fetchMessages` (`since` defaults to `10m`; days and weeks are sent as hours, because ntfy answers 400 to them; when ntfy itself blames `since`, the error lists what it accepts) → it fails if the answer isn't ntfy's (no line looks like an ntfy event, `ntfyEventSchema`; or it is blank without ntfy's `ndjson` content type), parses newline-delimited JSON, drops lines that fail `messageDataSchema`, and groups the messages by topic.
 
-**With profiles** (`NTFY_PROFILE_<NAME>_*`, #43), `parseProfiles` returns them and `index.ts` registers the tools differently; without any such setting it returns nothing, and all of the above stays as it is. `createProfileHandlers` calls `createToolHandlers` once per profile, with only that profile's server, topics, token and email. The schemas come from `create*ProfilesInputSchema`: they have `profile`, never `url`, and refuse unknown parameters instead of dropping them.
+**With profiles** (`NTFY_PROFILE_<NAME>_*`, #43), `parseProfiles` returns them and `index.ts` registers the tools differently; without any such setting it returns nothing, and all of the above stays as it is. `createProfileHandlers` calls `createToolHandlers` once per profile, with only that profile's server, topics, token and email. The schemas come from `create*ProfilesInputSchema`: they have `profile`, never `url`, and refuse unknown parameters instead of dropping them (except those a client adds to every tool, `CLIENT_PARAMETERS`).
 
 ## Rules
 

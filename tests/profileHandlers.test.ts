@@ -72,6 +72,25 @@ describe("ntfy_me with profiles (#43)", () => {
         expect(text(result)).toContain("NTFY_PROFILE_SHARED_EMAIL is not configured");
     });
 
+    it("follows the profile's own defaults for emails and images", async () => {
+        const tools = handlers({
+            ...HOME,
+            ...WORK,
+            NTFY_AUTO_ATTACH: "false",
+            NTFY_PROFILE_WORK_EMAIL: "work@example.com",
+            NTFY_PROFILE_WORK_EMAIL_DEFAULT: "true",
+        });
+        const message = "See https://example.com/chart.png";
+        await send({ message }, tools);
+        await send({ message, profile: "work" }, tools);
+
+        const headers = fetchMock.mock.calls.map(([, init]) => init?.headers as Record<string, string>);
+        expect(headers.map((sent) => [sent["X-Email"], sent["X-Attach"]])).toEqual([
+            [undefined, undefined],
+            ["work@example.com", "https://example.com/chart.png"],
+        ]);
+    });
+
     it.each([
         ["an unknown profile", { profile: "wrok" }, /^Invalid profile: use one of main, shared, work\./],
         ["a token without a profile", { accessToken: "tk_call" }, /^Invalid access token: with several profiles, name the one it is for in profile\./],
@@ -95,6 +114,18 @@ describe("ntfy_me with profiles (#43)", () => {
         const result = await send({ profile: "work", topic: "alerts" });
 
         expect(text(result)).not.toMatch(/alerts|main/);
+    });
+
+    it("names no profile in the data when a token came without one", async () => {
+        expect((await send({ accessToken: "tk_call" })).structuredContent).not.toHaveProperty("profile");
+        expect((await send({ topic: "deploys" })).structuredContent).toHaveProperty("profile", "main");
+    });
+
+    it("doesn't speak of a url parameter, which there isn't", async () => {
+        fetchMock.mockImplementation(async () => answer("<html></html>"));
+        const message = text(await send({ profile: "work" }));
+
+        expect(message).toContain("Check that the server address (NTFY_PROFILE_WORK_URL) is an ntfy server.");
     });
 
     it("counts a profile that has vanished when a token comes without a profile", async () => {

@@ -262,7 +262,12 @@ describe("parseProfiles", () => {
             ["TOPICS_ALLOWLIST", "SECRET topic"],
             ["EMAIL", "SECRET"],
             ["EMAIL", "yes"],
+            ["URL", "https://${SECRET}"],
+            ["TOPIC", "${SECRET}"],
+            ["DESCRIPTION", "${env:SECRET}"],
+            ["AUTO_ATTACH", "${SECRET}"],
             ["DESCRIPTION", "SECRET\nsecond line"],
+            ["DESCRIPTION", "SECRET\u2028second line"],
             ["DESCRIPTION", "SECRET\u0007"],
             ["DESCRIPTION", "é".repeat(201)],
         ])("at %s=%j, naming the profile's own setting", (name, value) => {

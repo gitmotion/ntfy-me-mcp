@@ -139,8 +139,13 @@ function findProfiles(settings, isSet) {
     };
 }
 function readProfile(env, name, prefix) {
+    // The token's own check, in readDestination, says more.
+    const unresolved = DESTINATION_SETTINGS.find((setting) => setting !== "TOKEN" && hasUnresolvedPlaceholder(env[prefix + setting]));
+    if (unresolved) {
+        throw new Error(`${prefix}${unresolved} contains an unresolved \${…} placeholder: your MCP client (or ./.env) passed the placeholder text instead of substituting it. Set the value itself, or a reference your client resolves. Exiting.`);
+    }
     const description = env[`${prefix}DESCRIPTION`]?.trim() || undefined;
-    if (description && (/\p{Cc}/u.test(description) || [...description].length > DESCRIPTION_MAX_LENGTH)) {
+    if (description && (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(description) || [...description].length > DESCRIPTION_MAX_LENGTH)) {
         throw new Error(`Invalid ${prefix}DESCRIPTION: one line of at most ${DESCRIPTION_MAX_LENGTH} characters is allowed. Exiting.`);
     }
     return { name, prefix, description, ...readDestination(env, prefix) };

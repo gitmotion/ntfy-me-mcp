@@ -84,7 +84,7 @@ describe("Agent Skills (#44)", () => {
             config({ NTFY_TOPIC: "<your-topic>", NTFY_URL: "https://ntfy.sh", NTFY_TOKEN: "${NTFY_TOKEN:-}" }, { tools: ["*"] }),
             // With a profile (#43).
             config({
-                NTFY_URL: "https://ntfy.sh",
+                NTFY_URL: "https://ntfy.home.example",
                 NTFY_TOPIC: "<your-topic>",
                 NTFY_DESCRIPTION: "My phone: personal messages",
                 NTFY_PROFILE_WORK_URL: "https://ntfy.work.example",

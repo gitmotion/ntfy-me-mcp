@@ -65,13 +65,27 @@ export function createProfileParameters(setup: Profiles, use: "send" | "fetch") 
     };
 }
 
+/** What a client adds to every tool on its own. It means nothing here. */
+const CLIENT_PARAMETERS = [
+    "wait_for_previous", // Gemini CLI, google-gemini/gemini-cli#27403
+];
+
 /**
  * With profiles, a parameter the tool doesn't have is refused instead of dropped, so a
  * misspelled `profile` can't send a message to the default one. The error doesn't repeat it.
  */
 export function refuseOtherParameters<Shape extends z.core.$ZodLooseShape>(shape: Shape) {
-    const accepted = Object.keys(shape).join(", ");
-    return z.strictObject(shape, {
-        error: ({ code }) => (code === "unrecognized_keys" ? `Unknown parameter. This tool accepts only: ${accepted}.` : undefined),
-    });
+    const accepted = Object.keys(shape);
+    const known = new Set([...accepted, ...CLIENT_PARAMETERS]);
+    return (
+        z
+            .looseObject(shape)
+            .superRefine((input, context) => {
+                if (Object.keys(input).some((name) => !known.has(name))) {
+                    context.addIssue({ code: "custom", message: `Unknown parameter. This tool accepts only: ${accepted.join(", ")}.` });
+                }
+            })
+            // What the agent sees must not say that anything goes.
+            .meta({ additionalProperties: false })
+    );
 }

@@ -55,18 +55,24 @@ export function createProfileHandlers({ profiles, blank }) {
     }
     async function call({ profile: name, topic, accessToken }, words, run) {
         const chosen = name?.trim() ? all.find(({ profile }) => profile.name === name) : all[0];
-        const refusal = !chosen
-            ? `Invalid profile: use one of ${profiles.map((profile) => profile.name).join(", ")}.`
-            : accessToken?.trim() && !name?.trim() && areSeveral
-                ? "Invalid access token: with several profiles, name the one it is for in profile."
-                : refuseTopic(chosen.profile, topic?.trim());
         const advice = areSeveral ? ` ${words.notAnother}` : "";
-        if (!chosen || refusal) {
-            logger.error(`${words.failed}: ${refusal}`);
-            return failure(`${refusal} ${words.nothingDone}${advice}`, chosen?.profile.name);
+        const refuse = (reason, profile) => {
+            logger.error(`${words.failed}: ${reason}`);
+            return failure(`${reason} ${words.nothingDone}${advice}`, profile);
+        };
+        if (!chosen) {
+            return refuse(`Invalid profile: use one of ${profiles.map((profile) => profile.name).join(", ")}.`);
+        }
+        if (accessToken?.trim() && !name?.trim() && areSeveral) {
+            return refuse("Invalid access token: with several profiles, name the one it is for in profile.");
         }
         const { profile, handlers } = chosen;
-        const rename = (text) => renameSettings(text, profile.prefix);
+        const wrongTopic = refuseTopic(profile, topic?.trim());
+        if (wrongTopic) {
+            return refuse(wrongTopic, profile.name);
+        }
+        // With profiles, there is no url parameter to speak of.
+        const rename = (text) => renameSettings(text, profile.prefix).replace(", or url if you passed one", "");
         const result = await withLogFormat((line) => `[${profile.name}] ${rename(line)}`, () => run(handlers));
         if (!result.isError) {
             return result;

@@ -499,6 +499,8 @@ For example, you get your notifications on your own ntfy server, and now want to
 }
 ```
 
+This is for Claude Code, VS Code (GitHub Copilot) and Copilot CLI. Other clients refer to the token's variable [in another way](#keeping-your-token-out-of-config-files), and in Claude Desktop the token itself has to be there.
+
 "Notify me when it's done" now goes to your phone, and "tell the team that the deploy is done" to `work`. Every answer says which profile was used.
 
 | Setting | Required | Description |
@@ -512,10 +514,12 @@ For example, you get your notifications on your own ntfy server, and now want to
 
 - **Names:** the agent sees `WORK` as `work` and `MY_TEAM` as `my-team`. Use capital letters, digits and single underscores. `MAIN` and `DEFAULT` are taken.
 - **Your settings without `PROFILE_` are the profile `main`.** It's the default, and it needs `NTFY_URL` too, even for ntfy.sh. If you don't want it, leave `NTFY_TOPIC` out and set `NTFY_DEFAULT_PROFILE`.
-- **Profiles share nothing.** One without a token sends without a token, even if another profile on the same server has one.
+- **Profiles share nothing.** One without a token sends without a token, even if another profile on the same server has one. Use a variable of its own for each token.
 - **Don't make a public topic the default.** Every call that names no profile goes there.
 - **A mistake stops the server**, so that nothing goes to the wrong place: a missing server or topic, a misspelled setting, or a token your client didn't fill in. The log names the setting.
 - **`NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` have no effect with profiles.** List the topics in `…_TOPICS_ALLOWLIST` instead.
+
+The install buttons for Claude Code (a plugin) and Claude Desktop only have fields for one destination. To use profiles there, remove what the button installed and add the server to your config by hand, as in this section and in [Quickstart](#quickstart---mcp-server-configuration).
 
 **Check it once.** Versions before 1.7.0 ignore profiles and send everything to `NTFY_TOPIC`. The server's log has a line for every profile:
 
@@ -558,8 +562,6 @@ NTFY_PROFILE_WORK_DESCRIPTION = "The team: builds, deploys and incidents"
 }
 ```
 
-**Tokens:** how to refer to a variable depends on the client, see [Keeping your token out of config files](#keeping-your-token-out-of-config-files). Use one variable per profile.
-
 </details>
 
 <details>
@@ -575,7 +577,7 @@ An agent can choose the wrong profile, and one that has read hostile text could 
 }
 ```
 
-The rule only sees a profile that the call names, so don't make that profile the default. Other clients can only ask for a whole tool. If you want "always allow" for one destination and not for another, use one server entry for each instead of profiles.
+The part after `mcp__` is the name your config gives the server, here `ntfy-me-mcp`. The rule only sees a profile that the call names, so don't make that profile the default. Other clients can only ask for a whole tool. If you want "always allow" for one destination and not for another, use one server entry for each instead of profiles.
 
 </details>
 
@@ -722,6 +724,12 @@ Its `mcp.json` uses `servers` instead of `mcpServers`, and can ask for the token
       <td valign="top">The notification body</td>
       <td valign="top">Yes</td>
       <td valign="top">—</td>
+    </tr>
+    <tr>
+      <td valign="top"><code>profile</code></td>
+      <td valign="top">The name of the destination to use. <b>Only offered with <a href="#profiles-several-places-to-send-to">profiles</a></b>. Then <code>url</code> isn't, <code>topic</code> only works for a profile with a list of topics, and <code>accessToken</code> only together with <code>profile</code></td>
+      <td valign="top">No</td>
+      <td valign="top"><i>Default: <code>NTFY_DEFAULT_PROFILE</code>, or <code>main</code></i></td>
     </tr>
     <tr>
       <td valign="top"><code>url</code></td>
@@ -906,6 +914,12 @@ AI assistants understand various ways to request message fetching:
   </thead>
   <tbody>
     <tr>
+      <td valign="top"><code>profile</code></td>
+      <td valign="top">The name of the destination to use. <b>Only offered with <a href="#profiles-several-places-to-send-to">profiles</a></b>. Then <code>url</code> isn't, <code>topic</code> only works for a profile with a list of topics, and <code>accessToken</code> only together with <code>profile</code></td>
+      <td valign="top">No</td>
+      <td valign="top"><i>Default: <code>NTFY_DEFAULT_PROFILE</code>, or <code>main</code></i></td>
+    </tr>
+    <tr>
       <td valign="top"><code>url</code></td>
       <td valign="top">Address of another ntfy server, without a path. <b>Only offered when <code>NTFY_ALLOW_URL_OVERRIDE=true</code></b>. <code>NTFY_TOKEN</code> is only sent to the <code>NTFY_URL</code> server; pass <code>accessToken</code> for another server</td>
       <td valign="top">No</td>
@@ -974,6 +988,8 @@ Both tools return human-readable `content` for the model and a machine-readable 
 | --- | --- |
 | `ntfy_me` | `{ "success": true, "endpoint": "https://ntfy.sh/your-topic", "id": "xE73Iyuabi37" }`<br/>`id` is the new message's ID. Replies are the messages that `ntfy_me_fetch` lists after it |
 | `ntfy_me_fetch` | `{ "success": true, "messageCount": 1, "topics": { "your-topic": [ /* messages */ ] } }`<br/>When the server returns an empty response (no cached messages in the requested window): `{ "success": true, "topic": "your-topic", "messages": [] }`<br/>When the response contains no valid message records: `{ "success": true, "messageCount": 0, "topics": {} }`<br/>When the list was cut off, at ntfy's size limit or partway because of a limit or an error, `incomplete` says which messages are missing and what to do |
+
+**With [profiles](#profiles-several-places-to-send-to)**, both also return `profile` and `endpoint`, which say where the call went, and errors name the profile. If the ntfy server passed a request on to another server, `endpoint` is that server's address without the path. A parameter the tool doesn't have is refused instead of ignored.
 
 **Invalid arguments** (a missing `title`, a malformed `topic`, an unknown `priority`, …) are rejected by the MCP SDK's schema validation before the tool runs. They come back with `isError: true` and a text-only `MCP error -32602: Input validation error: …` message that names the field and the expected format, with no `structuredContent`.
 
