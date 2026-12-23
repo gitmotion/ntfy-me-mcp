@@ -166,9 +166,9 @@ export function createToolHandlers(config = {}) {
     }
     /**
      * The X-Attach link (#27): `attach` if given, nothing if it's blank, else the
-     * first image in the message, unless NTFY_AUTO_ATTACH turned that off (#74). A message too long to be sent with an attachment
-     * is sent without the detected image, and refused with an explicit one, so ntfy
-     * never drops the end of it.
+     * first image in the message, unless NTFY_AUTO_ATTACH turned that off (#74). A
+     * message too long to be sent with an attachment is sent without the detected
+     * image, and refused with an explicit one, so ntfy never drops the end of it.
      */
     function resolveAttachment(message, attach) {
         const url = attach?.trim();

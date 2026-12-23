@@ -145,7 +145,7 @@ async function initializeServer() {
             : "Email enabled: tools can ask for a notification to be emailed to NTFY_EMAIL.");
     }
     if (!NTFY_AUTO_ATTACH) {
-        logger.info("Images in a message aren't attached automatically (NTFY_AUTO_ATTACH).");
+        logger.info("Images in a message aren't attached automatically: NTFY_AUTO_ATTACH isn't true, 1 or yes.");
     }
     const { handleNotifyTool, handleFetchTool } = createToolHandlers({
         getDefaultTopic: () => NTFY_TOPIC,

@@ -119,7 +119,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
   - `tests/install.test.ts`: the README's install buttons, the Claude Code plugin and the Claude Desktop manifest agree with the server; no link contains a token
-  - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
+  - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md`, `.env.example` and the `Dockerfile`, and can be set through `smithery.yaml`; `docker/README.md` fits Docker Hub's limit
   - `tests/workflows.test.ts`: every action is pinned to a commit with its version, and the image gets the release's version
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)
   - `tests/stdout.test.ts`: spawns the built server; stdout stays JSON-RPC-only, an unresolved `${input:…}` or other `${…}` `NTFY_TOKEN` exits without touching stdin or stdout, an invalid `NTFY_TOPIC` / `NTFY_URL` exits before `NTFY_URL` is logged, `./.env` is loaded (as UTF-8) only when the environment has no setting, and no `DOTENV_*` variable can override the client's env or change which file is read

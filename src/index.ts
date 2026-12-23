@@ -194,7 +194,7 @@ async function initializeServer() {
   }
 
   if (!NTFY_AUTO_ATTACH) {
-    logger.info("Images in a message aren't attached automatically (NTFY_AUTO_ATTACH).");
+    logger.info("Images in a message aren't attached automatically: NTFY_AUTO_ATTACH isn't true, 1 or yes.");
   }
 
   const { handleNotifyTool, handleFetchTool } = createToolHandlers({
