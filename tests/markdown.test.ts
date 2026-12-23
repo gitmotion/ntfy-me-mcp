@@ -150,6 +150,9 @@ describe('replaceImagesWithLinks (#88)', () => {
         ['one with a title', `![chart](${image} "Load")`, `[chart](${image} "Load")`],
         ['one without a description', `![](${image}) and ![ ](${image})`, `[image](${image}) and [image](${image})`],
         ['one that is a link itself', `[![build](${image})](https://example.com/run/1)`, '[build](https://example.com/run/1)'],
+        ['the same with parentheses, a title and spaces', `[ ![build](https://example.com/w/Foo_(bar).svg 'Load') ](https://example.com/run/1)`, '[build](https://example.com/run/1)'],
+        ['one in brackets that are no link', `See [![build](${image})]`, `See [[build](${image})]`],
+        ['one with a backslash at the end of its description', `![a\\ ](${image})`, `[a\\ ](${image})`],
         ['the same with a title and a reference', `[![](${image} "Load")][run]\n\n[run]: https://example.com/run/1`, '[image][run]\n\n[run]: https://example.com/run/1'],
         ['one in brackets that are escaped', `\\[![chart](${image})](https://example.com/run/1)`, `\\[[chart](${image})](https://example.com/run/1)`],
         ['one by reference', `![chart][1]\n\n[1]: ${image}`, `\\![chart][1]\n\n[1]: ${image}`],
@@ -192,6 +195,8 @@ describe('replaceImagesWithLinks (#88)', () => {
 
         expect(replaceImagesWithLinks(message(4_095))).toHaveLength(4_096);
         expect(replaceImagesWithLinks(message(4_096))).toBeUndefined();
+        // Shorter than before, so it still fits.
+        expect(replaceImagesWithLinks(`![a](${image})`.padEnd(4_096, 'x'))).toHaveLength(4_095);
         // On a server with a higher limit: more bytes than 4,096, but not more characters.
         expect(replaceImagesWithLinks(`![a](${image})${'я'.repeat(3_000)}`)).toBe(`[a](${image})${'я'.repeat(3_000)}`);
     });

@@ -108,7 +108,9 @@ const commonMark = new MarkdownIt('commonmark');
 
 // Not after a backslash, unless that one is escaped itself.
 const NOT_ESCAPED = String.raw`(?<!\\)((?:\\\\)*)`;
-const IMAGE_IN_LINK = new RegExp(String.raw`${NOT_ESCAPED}\[!\[([^[\]]*)\]\([^()\s]*(?:\s+"[^"]*")?\)\](?=[([])`, 'g');
+// The image's address, which can hold a pair of parentheses, and its title.
+const TARGET = String.raw`[^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+(?:"[^"]*"|'[^']*'))?`;
+const IMAGE_IN_LINK = new RegExp(String.raw`${NOT_ESCAPED}\[\s*!\[([^[\]]*)\]\(${TARGET}\)\s*\](?=[([])`, 'g');
 const IMAGE = new RegExp(String.raw`${NOT_ESCAPED}!\[([^[\]]*)\](?=\()`, 'g');
 const IMAGE_START = new RegExp(String.raw`${NOT_ESCAPED}!\[`, 'g');
 
@@ -145,7 +147,7 @@ export function replaceImagesWithLinks(message: string): string | undefined {
     return undefined;
   }
 
-  const describe = (_: string, before: string, alt: string) => `${before}[${alt.trim() || 'image'}]`;
+  const describe = (_: string, before: string, alt: string) => `${before}[${alt.trim() ? alt : 'image'}]`;
   const text = message
     .replace(IMAGE_IN_LINK, describe)
     .replace(IMAGE, describe)

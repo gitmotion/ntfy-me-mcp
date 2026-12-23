@@ -588,6 +588,14 @@ describe("createToolHandlers", () => {
                 expect(headers).not.toHaveProperty("X-Markdown");
             });
 
+            it("keeps a button for the image behind a link that it takes out", async () => {
+                const headers = await send({ message: "[![build](https://example.com/b.svg)](https://example.com/run/1)" });
+
+                expect(mockFetch.mock.calls[0][1]?.body).toBe("[build](https://example.com/run/1)");
+                expect(headers["X-Actions"]).toContain("https://example.com/b.svg");
+                expect(headers["X-Actions"]).toContain("https://example.com/run/1");
+            });
+
             it("leaves a message alone that is sent as plain text anyway", async () => {
                 const message = "**Done** ![chart](https://example.com/chart.png)";
                 await send({ message, markdown: false });

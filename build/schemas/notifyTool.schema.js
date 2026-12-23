@@ -8,7 +8,7 @@ import { NTFY_MAX_ACTIONS, validateAttachUrl, validateIconUrl } from "../utils/v
 import { viewActionSchema } from "./viewAction.schema.js";
 const createAttachSchema = (autoAttach, exceptProfiles = []) => createOptionalUrlOrBlankSchema(validateAttachUrl, "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. " +
     (autoAttach
-        ? `If omitted, the first image in the message is attached${exceptProfiles.length > 0 ? `, but nothing with the profile ${exceptProfiles.join(" or ")}` : ""}. Set to "" to attach nothing. `
+        ? `If omitted, the first image in the message is attached${exceptProfiles.length > 0 ? `, but nothing with the profile ${exceptProfiles.join(" or ")}, where images in the message are sent as links` : ""}. Set to "" to attach nothing. `
         : "If omitted, nothing is attached. Images in the message are sent as links. ") +
     "With an attachment, the message can be at most 4096 bytes");
 export const notifyToolInputSchema = z.object({
