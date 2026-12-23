@@ -74,7 +74,7 @@ describe("ntfy_me against a real ntfy server", () => {
             await callTool(session, "ntfy_me", { title: "No image", message: "the build failed", filename: "log.txt" }),
         ];
 
-        expect(results.map(({ isError }) => Boolean(isError))).toEqual([false, false]);
+        expect(results.filter(({ isError }) => isError)).toEqual([]);
         const messages = await pollTopic(ntfyUrl, topic);
         expect(messages.find(({ title }) => title === "Detected")).toMatchObject({
             message: "Chart: ![chart](https://example.com/chart_(1).png)",
