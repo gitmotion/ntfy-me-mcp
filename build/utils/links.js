@@ -32,8 +32,9 @@ const GOES_ON = {
     "[": NO_LINK_AFTER,
     "{": NO_LINK_AFTER,
 };
-// The name of a page or an image shows that a link goes on up to there: "/a,b.png".
-const FILE_AHEAD = /^(?:(?!:\/\/)[^\s<>"'`|()[\]{}])*?\.(?:png|jpe?g|gif|webp|svg|html?|pdf)(?![a-z\d-]|[.,;]\w)/i;
+// The name of a page or an image shows that a link goes on up to there: "/a,b.png". One in
+// the next sentence doesn't: "https://example.com/run查看详情，附件report.pdf".
+const FILE_AHEAD = new RegExp(String.raw `^(?:(?!:\/\/|${SENTENCE_MARK.source})[^\s<>"'\x60|()[\]{}—―〜])*?\.(?:png|jpe?g|gif|webp|svg|html?|pdf)(?![a-z\d-]|[.,;]\w)`, "iu");
 // Scripts written without spaces, or with endings attached to the word before. "ー" belongs to
 // no single script.
 const UNSPACED = String.raw `ー\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}`;
