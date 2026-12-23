@@ -16,7 +16,9 @@ export function isTimeout(error: unknown): boolean {
 
 /** The whole answer as text. Stops at MAX_ANSWER_BYTES, so no server can fill the memory (#76). */
 export async function readAnswer(response: Response): Promise<string> {
-    const chunks: Uint8Array[] = [];
+    // Text rather than a list of chunks: many tiny chunks would cost far more than their bytes.
+    const decoder = new TextDecoder();
+    let text = "";
     let size = 0;
     for await (const chunk of response.body ?? []) {
         size += chunk.byteLength;
@@ -24,8 +26,8 @@ export async function readAnswer(response: Response): Promise<string> {
             // Leaving the loop also closes the connection.
             throw new AnswerTooLargeError();
         }
-        chunks.push(chunk);
+        text += decoder.decode(chunk, { stream: true });
     }
 
-    return new TextDecoder().decode(Buffer.concat(chunks));
+    return text + decoder.decode();
 }

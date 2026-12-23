@@ -64,7 +64,9 @@ const TIMED_OUT =
 function describeMissing(response: Response, answer: string, lines: unknown[]): string | undefined {
   const reasons: string[] = [];
   if (response.headers.get('x-messages-truncated') === '1') {
-    reasons.push('ntfy sends at most 10 MB at once, so the oldest messages are missing. Use a shorter since.');
+    reasons.push(
+      "ntfy sends only the newest 10 MB, and applies filters afterwards, so older messages are missing. They can't be fetched; a shorter since gives a complete list of that shorter time."
+    );
   }
 
   const stopped = lines.map((line) => stoppedPartwaySchema.safeParse(line).data).find((line) => line !== undefined);
@@ -214,10 +216,13 @@ export async function fetchMessages(options: NtfyFetchOptions): Promise<FetchedM
 
     // Another server's answer, e.g. a login page, is not an empty topic (#69). ntfy
     // names the format even when there is nothing to send.
+    const hasNtfyFormat = response.headers.get('content-type')?.includes('ndjson') ?? false;
     const isFromNtfy =
       lines.length > 0
-        ? lines.some((line) => ntfyEventSchema.safeParse(line).success)
-        : response.headers.get('content-type')?.includes('ndjson');
+        ? lines.some((line) => ntfyEventSchema.safeParse(line).success) ||
+          // The start of the only message, cut off on the way.
+          (hasNtfyFormat && lines.at(-1) === undefined && rawResponse.startsWith('{"id":"'))
+        : hasNtfyFormat;
     if (!isFromNtfy) {
       throw new Error(
         'Failed to fetch ntfy messages: not an answer from ntfy.' + (describeRedirect(response) || NOT_NTFY_HINT)

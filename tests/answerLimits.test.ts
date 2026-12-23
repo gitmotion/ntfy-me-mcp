@@ -126,12 +126,12 @@ describe("limits on ntfy's answers (#76)", () => {
             return { text: content[0].text, structuredContent, isError };
         };
 
-        it("at its size limit: returns what arrived, and says that the oldest messages are missing", async () => {
+        it("at its size limit: returns what arrived, and says that older messages are missing", async () => {
             answer = (_request, response) => void response.writeHead(200, { ...NDJSON, "X-Messages-Truncated": "1" }).end(line(1) + line(2));
 
             const { text, structuredContent, isError } = await fetched();
 
-            const incomplete = "ntfy sends at most 10 MB at once, so the oldest messages are missing. Use a shorter since.";
+            const incomplete = "ntfy sends only the newest 10 MB, and applies filters afterwards, so older messages are missing. They can't be fetched; a shorter since gives a complete list of that shorter time.";
             expect(isError).toBeFalsy();
             expect(text).toBe(`Incomplete: fetched 2 message(s) from 1 topic(s). ${incomplete}`);
             expect(structuredContent).toMatchObject({ success: true, messageCount: 2, incomplete });
@@ -143,7 +143,7 @@ describe("limits on ntfy's answers (#76)", () => {
 
             const { text, structuredContent } = await fetched();
 
-            expect(text).toMatch(/^Incomplete: fetched 0 message\(s\) from 0 topic\(s\)\. ntfy sends at most 10 MB at once/);
+            expect(text).toMatch(/^Incomplete: fetched 0 message\(s\) from 0 topic\(s\)\. ntfy sends only the newest 10 MB, and applies filters afterwards/);
             expect(structuredContent).toMatchObject({ success: true, messageCount: 0, topics: {}, incomplete: expect.any(String) as string });
         });
 
@@ -153,7 +153,7 @@ describe("limits on ntfy's answers (#76)", () => {
 
             const { incomplete } = (await fetched()).structuredContent;
 
-            expect(incomplete).toContain("the oldest messages are missing");
+            expect(incomplete).toContain("older messages are missing");
             expect(incomplete).toContain("the newest messages are missing");
         });
 
@@ -166,6 +166,15 @@ describe("limits on ntfy's answers (#76)", () => {
             const incomplete = "The answer broke off partway, so the newest messages are missing. Try again.";
             expect(text).toBe(`Incomplete: fetched 1 message(s) from 1 topic(s). ${incomplete}`);
             expect(structuredContent).toMatchObject({ messageCount: 1, incomplete });
+        });
+
+        it("in the middle of the only message: doesn't blame the server's address", async () => {
+            answer = (_request, response) => void response.writeHead(200, NDJSON).end(line(1).slice(0, 30));
+
+            const { text, structuredContent } = await fetched();
+
+            expect(text).toBe("Incomplete: fetched 0 message(s) from 0 topic(s). The answer broke off partway, so the newest messages are missing. Try again.");
+            expect(structuredContent).toMatchObject({ success: true, messageCount: 0 });
         });
 
         it("at a limit it reached partway: returns what arrived, and says that the newest messages are missing", async () => {
