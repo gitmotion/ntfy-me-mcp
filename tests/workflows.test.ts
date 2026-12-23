@@ -79,6 +79,7 @@ describe("GitHub workflows (#72)", () => {
         expect(build).toContain("context: .\n");
         expect(build).toContain("push: ${{ github.event_name == 'release' }}\n");
         expect(build).toContain("tags: ${{ steps.image_tags.outputs.tags }}\n");
+        expect(readStep(readWorkflow("publish-docker.yml"), "Generate image tags")).toContain("id: image_tags\n");
     });
 
     const conditionOf = (file: string, step: string) => /^ {8}if: (.+)$/m.exec(readStep(readWorkflow(file), step))?.[1];

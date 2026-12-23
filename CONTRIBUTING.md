@@ -82,11 +82,11 @@ To let people try a version first, publish a prerelease: give it a suffix (`v1.7
 
 - npm publishes it under the tag `next`: `npx ntfy-me-mcp@next`. That tag stays on it until the next prerelease.
 - Its Docker images get no `latest` tag, and the Docker Hub page stays as it is.
-- The README's Claude Desktop button stays on the release before it. If you forget the tick, `publish-mcpb.yml` sets it once the tests have passed. Until then, GitHub shows the prerelease as the latest release.
+- The README's Claude Desktop button stays on the latest normal release. If you forget the tick, `publish-mcpb.yml` sets it once the tests have passed and the bundle is built. Until then, or if one of them fails, GitHub shows the prerelease as the latest release and the button doesn't work, so set the tick yourself.
 
 When it's ready for everyone, publish a normal release (`v1.7.0`).
 
-Don't tick *Set as a pre-release* for a version without a suffix. It is published as a prerelease too, but npm never takes the same version twice, so the next normal release would need a higher number. Don't publish a version older than the latest either: npm refuses it, but its Docker images would become `latest`.
+Don't tick *Set as a pre-release* for a version without a suffix. It is published as a prerelease too, but npm never takes the same version twice, so the next normal release would need a higher number. Don't publish a version older than the latest either: npm refuses it, but its Docker images would become `latest`, and the Claude Desktop button would move to it if GitHub shows it as the latest release.
 
 Contributors don't need to bump the version in their PRs.
 
