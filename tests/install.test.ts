@@ -69,10 +69,39 @@ describe("one-click installs (#81)", () => {
 
     it("the placeholder isn't a valid topic, so the server doesn't start until it is replaced", () => {
         expect(() => validateNtfyTopic("<your-topic>")).toThrow();
-        const [, quickInstall] = readme.match(/^## Quick install\n([\s\S]*?)^## /m) ?? [];
-        expect(quickInstall).toContain("Until `<your-topic>` is replaced, the server doesn't start");
-        // A placeholder that is a valid topic would send notifications to whoever reads it.
-        expect([...quickInstall.matchAll(/NTFY_TOPIC=([^"`\s]+)/g)].map(([, topic]) => topic)).toEqual(["<your-topic>"]);
+        expect(readme).toContain("Until `<your-topic>` is replaced, the server doesn't start.");
+    });
+
+    // Someone who forgets to replace a topic that is valid would share it with everyone who did the same.
+    it.each([
+        ["README.md", ["<your-topic>"]],
+        [".env.example", ["<your-topic>"]],
+        ["skills/ntfy-me-setup/SKILL.md", ["<your-topic>"]],
+        // The second is only for checking that the image runs.
+        ["docker/README.md", ["<your-topic>", "test"]],
+    ])("every example in %s has that placeholder", (path, expected) => {
+        const topics = [...read(path).matchAll(/NTFY_TOPIC"?(?:=| = |: )"?([\w<&;>-]+)/g)].map(([, topic]) =>
+            topic.replace("&lt;", "<").replace("&gt;", ">")
+        );
+
+        expect([...new Set(topics)].sort()).toEqual(expected);
+    });
+
+    it.each(["README.md", "docker/README.md", "skills/ntfy-me-setup/SKILL.md"])("no example in %s contains a token", (path) => {
+        const tokens = [...read(path).matchAll(/NTFY_TOKEN"?(?:=| = |: )"?([^\s"'`<|]+)/g)].map(([, token]) => token);
+
+        expect(tokens).not.toEqual([]);
+        expect(tokens.filter((token) => !/^(?:\$?\{[\w:-]+\}|your-access-token)$/.test(token))).toEqual([]);
+    });
+
+    it.each([
+        ["README.md", /<code>((?:claude|codex) mcp add .*?)<\/code>|`((?:claude|codex) mcp add .*?)`/g],
+        ["skills/ntfy-me-setup/SKILL.md", /^((?:claude|codex) mcp add .*)$/gm],
+    ])("every command in %s names the ntfy server, so nobody's own server is left out by accident", (path, command) => {
+        const commands = [...read(path).matchAll(command)].map(([, first, second]) => first ?? second);
+
+        expect(commands.length).toBeGreaterThan(1);
+        expect(commands.filter((line) => !line.includes("NTFY_URL=https://ntfy.sh"))).toEqual([]);
     });
 
     it("the Claude Desktop button downloads the file that the release workflow attaches", () => {

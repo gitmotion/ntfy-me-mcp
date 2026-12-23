@@ -24,13 +24,18 @@
 
 | Button | What to do |
 | --- | --- |
-| VS Code (GitHub Copilot) | Choose **Install** on the page that opens. Then run the command **MCP: Open User Configuration**, pick `mcp.json`, and replace `<your-topic>` with your topic. If VS Code offers to migrate the server, accept: that moves it to the file Copilot reads. |
+| VS Code (GitHub Copilot) | Choose **Install** on the page that opens. If VS Code offers to migrate the server, accept: that moves it to the file Copilot reads. Then run the command **MCP: Open User Configuration**, pick `mcp-config.json` (or `mcp.json` if you didn't migrate), and replace `<your-topic>` with your topic. |
 | Grok Build (formerly Cursor) | Confirm the install, then replace `<your-topic>` with your topic in `~/.cursor/mcp.json`. |
 | Claude Desktop | Open the downloaded file. Claude Desktop asks for your topic, server and token, and you don't need Node.js. |
 | Claude Code | Run `/plugin install ntfy-me --marketplace gitmotion/ntfy-me-mcp` in Claude Code 2.1.275 or newer. It asks for your topic, server and token, and includes the [`ntfy-me` skill](#agent-skills). If you added this server before, first run `claude mcp remove ntfy-me-mcp` in a terminal. Otherwise Claude Code keeps using that entry and ignores what you fill in here. |
-| Codex | Run `codex mcp add ntfy-me-mcp --env "NTFY_TOPIC=<your-topic>" -- npx -y ntfy-me-mcp`, with your topic in place of `<your-topic>`. |
+| Codex | Run `codex mcp add ntfy-me-mcp --env "NTFY_TOPIC=<your-topic>" --env NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp`, with your topic in place of `<your-topic>`. |
 
-Until `<your-topic>` is replaced, the server doesn't start, so nothing goes to someone else's topic. To get the notifications, [subscribe to the topic](#setting-up-the-notification-receiver) in the ntfy app. For a protected topic in VS Code, Grok Build or Codex, see [Keeping your token out of config files](#keeping-your-token-out-of-config-files). For any other client, or to set it up by hand, see the [configuration examples](#configuration-examples).
+- **Your topic:** on ntfy.sh, anyone who knows it can read it and publish to it, so choose one that is hard to guess. Until `<your-topic>` is replaced, the server doesn't start.
+- **Your own ntfy server:** also replace `https://ntfy.sh` with its address.
+- **A protected topic:** in VS Code, Grok Build and Codex, add your access token as shown in [Keeping your token out of config files](#keeping-your-token-out-of-config-files).
+- **To get the notifications:** [subscribe to your topic](#setting-up-the-notification-receiver) in the ntfy app.
+
+For any other client, or to set it up by hand, see the [configuration examples](#configuration-examples).
 
 ## Overview
 
@@ -166,7 +171,7 @@ The server includes intelligent features like automatic URL detection for creati
 
 ## Quickstart - MCP Server Configuration
 
-Choose the example that matches your client. Only `NTFY_TOPIC` is required. For a protected topic, set your access token as the environment variable `NTFY_TOKEN` before you start the client: the examples that mention it only refer to that variable (see [Keeping your token out of config files](#keeping-your-token-out-of-config-files)).
+Choose the example that matches your client, and replace `<your-topic>` with your topic: until then, the server doesn't start. If you run your own ntfy server, also replace `https://ntfy.sh`. For a protected topic, set your access token as the environment variable `NTFY_TOKEN` before you start the client: the examples that mention it only refer to that variable (see [Keeping your token out of config files](#keeping-your-token-out-of-config-files)).
 
 > **Tested with Ontheia:** [Ontheia](https://ontheia.ai), a self-hosted, open-source AI agent platform, reports that ntfy-me-mcp works with it and lists it among its [compatible MCP servers](https://docs.ontheia.ai/en/getting-started/03_compatible-mcp-servers/).
 
@@ -194,7 +199,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     "command": "npx",
     "args": ["-y", "ntfy-me-mcp"],
     "env": {
-      "NTFY_TOPIC": "your-ntfy-topic",
+      "NTFY_TOPIC": "&lt;your-topic&gt;",
       "NTFY_URL": "https://ntfy.sh"
     }
   }
@@ -215,7 +220,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     "command": "node",
     "args": ["/absolute/path/to/ntfy-me-mcp/build/index.js"],
     "env": {
-      "NTFY_TOPIC": "your-ntfy-topic",
+      "NTFY_TOPIC": "&lt;your-topic&gt;",
       "NTFY_URL": "https://ntfy.sh"
     }
   }
@@ -247,7 +252,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
       "gitmotion/ntfy-me-mcp:latest"
     ],
     "env": {
-      "NTFY_TOPIC": "your-ntfy-topic",
+      "NTFY_TOPIC": "&lt;your-topic&gt;",
       "NTFY_URL": "https://ntfy.sh"
     }
   }
@@ -268,7 +273,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
       "type": "local",
       "command": ["npx", "-y", "ntfy-me-mcp"],
       "environment": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "&lt;your-topic&gt;",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "{env:NTFY_TOKEN}"
       }
@@ -280,7 +285,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     </tr>
     <tr>
       <td>Claude Code</td>
-      <td>Quickest: run <code>claude mcp add ntfy-me-mcp -e NTFY_TOPIC=your-ntfy-topic -- npx -y ntfy-me-mcp</code> (add <code>--scope user</code> for all projects, or <code>--scope project</code> to write <code>.mcp.json</code>). For a token, add <code>-e 'NTFY_TOKEN=${NTFY_TOKEN:-}'</code> before the <code>--</code>. Keep the single quotes: they store the reference instead of the token.
+      <td>Quickest: run <code>claude mcp add ntfy-me-mcp -e "NTFY_TOPIC=&lt;your-topic&gt;" -e NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp</code> (add <code>--scope user</code> for all projects, or <code>--scope project</code> to write <code>.mcp.json</code>). For a token, add <code>-e 'NTFY_TOKEN=${NTFY_TOKEN:-}'</code> before the <code>--</code>. Keep the single quotes: they store the reference instead of the token.
         <br/>Or add it by hand to <code>.mcp.json</code> at your project root, which you share with your team through version control. On a public server, don't commit your topic's name: anyone who knows it can read your notifications. <code>${NTFY_TOKEN:-}</code> reads the token from your shell environment and falls back to empty.</td>
       <td>
         <details>
@@ -291,7 +296,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
       "command": "npx",
       "args": ["-y", "ntfy-me-mcp"],
       "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "&lt;your-topic&gt;",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${NTFY_TOKEN:-}"
       }
@@ -315,7 +320,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
       "args": ["-y", "ntfy-me-mcp"],
       "tools": ["*"],
       "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "&lt;your-topic&gt;",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${NTFY_TOKEN:-}"
       }
@@ -337,7 +342,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
       "command": "npx",
       "args": ["-y", "ntfy-me-mcp"],
       "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "&lt;your-topic&gt;",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${env:MY_NTFY_AUTH}"
       }
@@ -359,7 +364,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
       "command": "npx",
       "args": ["-y", "ntfy-me-mcp"],
       "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "&lt;your-topic&gt;",
         "NTFY_URL": "https://ntfy.sh"
       }
     }
@@ -370,7 +375,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     </tr>
     <tr>
       <td>Codex</td>
-      <td>Run <code>codex mcp add ntfy-me-mcp --env NTFY_TOPIC=your-ntfy-topic -- npx -y ntfy-me-mcp</code>, or add the block to <code>~/.codex/config.toml</code> by hand. <code>env_vars</code> passes the token on from your environment. It must stand above the <code>[….env]</code> line.</td>
+      <td>Run <code>codex mcp add ntfy-me-mcp --env "NTFY_TOPIC=&lt;your-topic&gt;" --env NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp</code>, or add the block to <code>~/.codex/config.toml</code> by hand. <code>env_vars</code> passes the token on from your environment. It must stand above the <code>[….env]</code> line.</td>
       <td>
         <details>
           <summary>Show config</summary>
@@ -380,7 +385,7 @@ args = ["-y", "ntfy-me-mcp"]
 env_vars = ["NTFY_TOKEN"]
 
 [mcp_servers.ntfy-me-mcp.env]
-NTFY_TOPIC = "your-ntfy-topic"
+NTFY_TOPIC = "&lt;your-topic&gt;"
 NTFY_URL = "https://ntfy.sh"</code></pre>
         </details>
       </td>
@@ -472,9 +477,6 @@ ntfy can also [email a notification](https://docs.ntfy.sh/publish/#e-mail-notifi
 
 ### Authentication
 
-<details>
-<summary>View Authentication Section</summary>
-
 This MCP server supports both authenticated and unauthenticated ntfy endpoints:
 
 - **Public Topics**: When using public topics on ntfy.sh or other public servers, no authentication is required.
@@ -497,13 +499,13 @@ Set the token as an environment variable before you start the client, and only r
 | Codex | `env_vars = ["NTFY_TOKEN"]`, directly below `[mcp_servers.ntfy-me-mcp]` |
 | Claude Desktop | Can't refer to a variable. The token has to be in `claude_desktop_config.json`, so don't share that file |
 
-The client itself has to see the variable. If you start it from a terminal, set the variable there first. These commands ask for the token, so it doesn't end up in your shell's history:
+The client itself has to see the variable. If you start it from a terminal, set the variable there first. These commands ask for the token, so it doesn't end up in your shell's history. For Grok Build, write `MY_NTFY_AUTH` instead of `NTFY_TOKEN` in them.
 
 | Where | Command |
 | --- | --- |
-| Linux and macOS terminal (bash, zsh) | `printf 'ntfy token: '; read -rs NTFY_TOKEN; export NTFY_TOKEN` |
+| Linux and macOS terminal (bash, zsh) | `printf 'ntfy token: '; read -rs NTFY_TOKEN; export NTFY_TOKEN`. On Linux, also start desktop apps from this terminal, not from the menu |
 | macOS, for apps you start from the Dock | the line above, then `launchctl setenv NTFY_TOKEN "$NTFY_TOKEN"`. Repeat it after a restart |
-| Windows (PowerShell 7) | `[Environment]::SetEnvironmentVariable('NTFY_TOKEN', (Read-Host 'ntfy token' -MaskInput), 'User')`, then restart the client |
+| Windows (PowerShell) | `[Environment]::SetEnvironmentVariable('NTFY_TOKEN', [Net.NetworkCredential]::new('', (Read-Host 'ntfy token' -AsSecureString)).Password, 'User')`, then restart the client |
 
 If a client passes a reference on without filling it in, the server gets text such as `${NTFY_TOKEN}` instead of your token. It then exits at startup and says so in the client's MCP server log, because ntfy servers with auth enabled, such as ntfy.sh, would reject every request.
 
@@ -529,7 +531,7 @@ Its `mcp.json` uses `servers` instead of `mcpServers`, and can ask for the token
       "command": "npx",
       "args": ["-y", "ntfy-me-mcp"],
       "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "<your-topic>",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${input:ntfy_token}"
       }
@@ -541,8 +543,6 @@ Its `mcp.json` uses `servers` instead of `mcpServers`, and can ask for the token
 </details>
 
 > The `PROTECTED_TOPIC` env var was removed in `v1.4.0`. For protected topics, set `NTFY_TOKEN`, resolved by your client, instead.
-
-</details>
 
 ## Tools & Usage
 

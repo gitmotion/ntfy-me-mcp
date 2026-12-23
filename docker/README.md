@@ -11,10 +11,10 @@ The image runs the stdio server as a non-root user on Node 24 (Alpine), for `lin
 Your MCP client starts the container and talks to it over stdin and stdout, so `-i` is required and `-t` must not be used. To check that the image runs:
 
 ```bash
-docker run -i --rm --init -e NTFY_TOPIC=your-ntfy-topic gitmotion/ntfy-me-mcp:latest
+docker run -i --rm --init -e NTFY_TOPIC=test gitmotion/ntfy-me-mcp:latest
 ```
 
-It logs `ntfy-me-mcp running on stdio` and waits for a client. Press Ctrl+C to stop it (`--init` makes that work; MCP clients stop the server by closing stdin, so they don't need it).
+It logs `ntfy-me-mcp running on stdio` and waits for a client. It sends nothing on its own. Press Ctrl+C to stop it (`--init` makes that work; MCP clients stop the server by closing stdin, so they don't need it).
 
 On ntfy.sh, anyone who knows a topic name can read it and publish to it, so pick one that is hard to guess, or use a protected topic with an access token.
 
@@ -39,7 +39,7 @@ On ntfy.sh, anyone who knows a topic name can read it and publish to it, so pick
       ],
       "tools": ["*"],
       "env": {
-        "NTFY_TOPIC": "your-ntfy-topic",
+        "NTFY_TOPIC": "<your-topic>",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${NTFY_TOKEN:-}"
       }
@@ -48,7 +48,7 @@ On ntfy.sh, anyone who knows a topic name can read it and publish to it, so pick
 }
 ```
 
-For a protected topic, set your access token as the environment variable `NTFY_TOKEN` before you start the client. The config only refers to it.
+Replace `<your-topic>` with your topic: until then, the server doesn't start. If you run your own ntfy server, also replace `https://ntfy.sh`. For a protected topic, set your access token as the environment variable `NTFY_TOKEN` before you start the client. The config only refers to it.
 
 ### Other clients
 

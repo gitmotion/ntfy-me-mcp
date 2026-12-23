@@ -29,10 +29,12 @@ Only a protected topic needs an access token. **Never ask the user to paste it i
 
 ## 3. Add the server
 
+Replace `<your-topic>` with the topic, and `https://ntfy.sh` if the user has their own server.
+
 ### Claude Code
 
 ```bash
-claude mcp add ntfy-me-mcp --scope user -e NTFY_TOPIC=your-topic -e NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp
+claude mcp add ntfy-me-mcp --scope user -e "NTFY_TOPIC=<your-topic>" -e NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp
 ```
 
 For a token, add `-e 'NTFY_TOKEN=${NTFY_TOKEN:-}'` before the `--`. **Keep the single quotes:** they store the reference instead of the token.
@@ -40,7 +42,7 @@ For a token, add `-e 'NTFY_TOKEN=${NTFY_TOKEN:-}'` before the `--`. **Keep the s
 ### Codex
 
 ```bash
-codex mcp add ntfy-me-mcp --env NTFY_TOPIC=your-topic --env NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp
+codex mcp add ntfy-me-mcp --env "NTFY_TOPIC=<your-topic>" --env NTFY_URL=https://ntfy.sh -- npx -y ntfy-me-mcp
 ```
 
 For a token, add this to `~/.codex/config.toml`, directly below the line `[mcp_servers.ntfy-me-mcp]`. Further down it would land in another section, and Codex wouldn't start:
@@ -62,7 +64,7 @@ In `~/.copilot/mcp-config.json`:
       "args": ["-y", "ntfy-me-mcp"],
       "tools": ["*"],
       "env": {
-        "NTFY_TOPIC": "your-topic",
+        "NTFY_TOPIC": "<your-topic>",
         "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${NTFY_TOKEN:-}"
       }

@@ -44,6 +44,30 @@ describe("docs stay in step with the code (#61)", () => {
         }
     });
 
+    it("every link inside the README leads to a section", () => {
+        const readme = read("README.md");
+        const slugs = [...readme.replace(/^```.*?^```/gms, "").matchAll(/^#{1,6} (.+)$/gm)].map(([, heading]) =>
+            heading
+                .replace(/<[^>]+>/g, "")
+                .trim()
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}_\- ]/gu, "")
+                .replaceAll(" ", "-")
+        );
+        // GitHub numbers repeated headings: example-usage, example-usage-1.
+        const sections = slugs.map((slug, index) => {
+            const earlier = slugs.slice(0, index).filter((other) => other === slug).length;
+            return earlier ? `${slug}-${earlier}` : slug;
+        });
+        const targets = [...sections, ...[...readme.matchAll(/<a id="([^"]+)"/g)].map(([, id]) => id)];
+        const links = [...readme.matchAll(/(?:\]\(|href=")#([^)"]+)/g)].map(([, link]) => link);
+
+        expect(links.length).toBeGreaterThan(20);
+        expect(links.filter((link) => !targets.includes(link))).toEqual([]);
+        // Older versions of the setup skill and of the README link here.
+        expect(targets).toContain("secure-token-handling-vscode");
+    });
+
     it("publishes docker/README.md, which fits Docker Hub's 25,000-byte limit", () => {
         expect(read(".github/workflows/publish-docker.yml")).toMatch(
             /^ +readme-filepath: \.\/docker\/README\.md$/m
