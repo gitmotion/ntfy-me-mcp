@@ -22,8 +22,9 @@ env:
 permissions:
   contents: read
 
+# With the event in the group, the push of a release's own tag can't cancel that release (#90).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
@@ -70,6 +71,11 @@ jobs:
             exit 1
           fi
 
+          # A version such as 1.7.0-rc.1, or a release that GitHub shows as a prerelease (#84).
+          if [[ "$version" == *-* || '${{ github.event.release.prerelease }}' == 'true' ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The server reports the version in package.json, which the image contains.
@@ -92,9 +98,12 @@ jobs:
             if [[ '${{ github.event_name }}' == 'release' ]]; then
               version='${{ steps.release_version.outputs.version }}'
               echo "$DOCKERHUB_IMAGE:$version"
-              echo "$DOCKERHUB_IMAGE:latest"
               echo "$GHCR_REGISTRY/$GHCR_IMAGE:$version"
-              echo "$GHCR_REGISTRY/$GHCR_IMAGE:latest"
+
+              if [[ '${{ steps.release_version.outputs.prerelease }}' != 'true' ]]; then
+                echo "$DOCKERHUB_IMAGE:latest"
+                echo "$GHCR_REGISTRY/$GHCR_IMAGE:latest"
+              fi
             fi
 
             echo 'EOF'
@@ -152,7 +161,8 @@ jobs:
       # docker/README.md should go live. A failure turns a manual run red, but
       # never a release: by then the images are already published (#61).
       - name: Update Docker Hub description
-        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        # The page describes latest, so a prerelease leaves it alone.
+        if: steps.release_version.outputs.prerelease != 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
         id: update_dockerhub_description
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         continue-on-error: ${{ github.event_name == 'release' }}
@@ -180,6 +190,7 @@ jobs:
             echo "**Platforms:** ${{ env.IMAGE_PLATFORMS }}"
             echo "**Release Tag:** ${{ github.event.release.tag_name || 'n/a' }}"
             echo "**Resolved Version:** ${{ steps.release_version.outputs.version || 'n/a' }}"
+            echo "**Prerelease:** ${{ steps.release_version.outputs.prerelease || 'false' }}"
             echo ""
             echo "| Step | Ran | Result |"
             echo "| --- | --- | --- |"

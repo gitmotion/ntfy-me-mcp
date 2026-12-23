@@ -90,7 +90,7 @@ Every parameter is described in the [full documentation](https://github.com/gitm
 
 ## Tags and registries
 
-- `latest`, plus a version tag (for example `1.5.0`) and a `sha-<commit>` tag for each release
+- `latest`, plus a version tag (for example `1.5.0`) and a `sha-<commit>` tag for each release. A prerelease (for example `1.7.0-rc.1`) never becomes `latest`
 - Docker Hub: `gitmotion/ntfy-me-mcp`
 - GitHub Container Registry: `ghcr.io/gitmotion/ntfy-me-mcp`
 

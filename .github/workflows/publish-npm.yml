@@ -15,8 +15,9 @@ env:
 permissions:
   contents: read
 
+# With the event in the group, a manual run for a release's tag can't cancel that release (#90).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
@@ -73,6 +74,11 @@ jobs:
             exit 1
           fi
 
+          # A version such as 1.7.0-rc.1, or a release that GitHub shows as a prerelease (#84).
+          if [[ "$version" == *-* || '${{ github.event.release.prerelease }}' == 'true' ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Sync package version to release tag
@@ -92,7 +98,13 @@ jobs:
       - name: Publish to npm
         if: github.event_name == 'release'
         id: publish_npm
-        run: npm publish --access public --provenance
+        # Without --tag, npm makes a normal release the latest, and refuses one that is older than that.
+        run: |
+          if [[ '${{ steps.release_version.outputs.prerelease }}' == 'true' ]]; then
+            npm publish --access public --provenance --tag next
+          else
+            npm publish --access public --provenance
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -108,6 +120,7 @@ jobs:
             echo "**Registry:** ${{ env.NPM_REGISTRY_URL }}"
             echo "**Release Tag:** ${{ github.event.release.tag_name || 'n/a' }}"
             echo "**Resolved Version:** ${{ steps.release_version.outputs.version || 'n/a' }}"
+            echo "**Prerelease:** ${{ steps.release_version.outputs.prerelease || 'false' }}"
             echo ""
             echo "| Step | Ran | Result |"
             echo "| --- | --- | --- |"

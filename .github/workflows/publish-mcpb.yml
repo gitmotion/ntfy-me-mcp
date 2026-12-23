@@ -100,6 +100,13 @@ jobs:
         with:
           name: bundle
 
+      # GitHub calls it the latest release otherwise, whatever its version says (#84).
+      - name: Mark a version such as v1.7.0-rc.1 as a prerelease
+        if: contains(env.TAG, '-')
+        run: gh release edit "$TAG" --prerelease --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       # The README's Claude Desktop button downloads this file from the latest release.
       - name: Attach the bundle to the release
         run: gh release upload "$TAG" ntfy-me-mcp.mcpb --clobber --repo "$GITHUB_REPOSITORY"
