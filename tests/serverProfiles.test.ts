@@ -60,12 +60,15 @@ describe("the running server with profiles", () => {
     };
 
     it("names them in the log, the instructions and both tools", async () => {
-        const { instructions, results, log } = await run([{ method: "tools/list" }], { NTFY_ALLOW_URL_OVERRIDE: "true" });
+        const { instructions, results, log } = await run([{ method: "tools/list" }], {
+            NTFY_ALLOW_URL_OVERRIDE: "true",
+            NTFY_PROFILE_FAMILY_AUTO_ATTACH: "false",
+        });
 
         expect(log).toEqual([
             expect.stringMatching(/^\[NTFYME-LOG-WARNING\]: NTFY_ALLOW_URL_OVERRIDE has no effect with profiles/),
             `[NTFYME-LOG-INFO]: Profile main (default): ${home.url}, one topic, with a token, with an email address.`,
-            `[NTFYME-LOG-INFO]: Profile family: ${home.url}, one topic, without a token, without an email address.`,
+            `[NTFYME-LOG-INFO]: Profile family: ${home.url}, one topic, without a token, without an email address, automatic images off.`,
             `[NTFYME-LOG-INFO]: Profile work: ${work.url}, 2 topics, with a token, without an email address.`,
             "[NTFYME-LOG-INFO]: ntfy-me-mcp running on stdio",
         ]);

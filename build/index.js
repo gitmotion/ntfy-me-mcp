@@ -144,9 +144,9 @@ function registerDestination(server, destination) {
 /** The tools when the agent chooses between profiles (#43). */
 function registerProfiles(server, setup) {
     setup.warnings.forEach((warning) => logger.warn(warning));
-    setup.profiles.forEach(({ name, url, token, email, allowedTopics }, index) => {
+    setup.profiles.forEach(({ name, url, token, email, allowedTopics, autoAttach }, index) => {
         logger.info(`Profile ${name}${index === 0 ? " (default)" : ""}: ${url}, ${allowedTopics.length > 1 ? `${allowedTopics.length} topics` : "one topic"}, ` +
-            `${token ? "with" : "without"} a token, ${email ? "with" : "without"} an email address.`);
+            `${token ? "with" : "without"} a token, ${email ? "with" : "without"} an email address${autoAttach ? "" : ", automatic images off"}.`);
     });
     const { handleNotifyTool, handleFetchTool } = createProfileHandlers(setup);
     server.registerTool("ntfy_me", {

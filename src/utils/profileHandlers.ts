@@ -73,15 +73,16 @@ export function createProfileHandlers({ profiles, blank }: Profiles) {
     ) {
         const chosen = name?.trim() ? all.find(({ profile }) => profile.name === name) : all[0];
         const advice = areSeveral ? ` ${words.notAnother}` : "";
-        const refuse = (reason: string, profile?: string) => {
+        const refuse = (reason: string, profile?: string, hint = advice) => {
             logger.error(`${words.failed}: ${reason}`);
-            return failure(`${reason} ${words.nothingDone}${advice}`, profile);
+            return failure(`${reason} ${words.nothingDone}${hint}`, profile);
         };
         if (!chosen) {
             return refuse(`Invalid profile: use one of ${profiles.map((profile) => profile.name).join(", ")}.`);
         }
         if (accessToken?.trim() && !name?.trim() && areSeveral) {
-            return refuse("Invalid access token: with several profiles, name the one it is for in profile.");
+            // No advice against another profile, because one has to be named.
+            return refuse("Invalid access token: with several profiles, name the one it is for in profile.", undefined, "");
         }
 
         const { profile, handlers } = chosen;
@@ -90,8 +91,12 @@ export function createProfileHandlers({ profiles, blank }: Profiles) {
             return refuse(wrongTopic, profile.name);
         }
 
-        // With profiles, there is no url parameter to speak of.
-        const rename = (text: string) => renameSettings(text, profile.prefix).replace(", or url if you passed one", "");
+        const rename = (text: string) =>
+            renameSettings(text, profile.prefix)
+                // With profiles, there is no url parameter to speak of.
+                .replace(", or url if you passed one", "")
+                // Without the profile, ntfy_me_fetch would look in the default one.
+                .replace("Check with ntfy_me_fetch before", "Check with ntfy_me_fetch and the same profile and topic before");
         const result = await withLogFormat((line) => `[${profile.name}] ${rename(line)}`, () => run(handlers));
         if (!result.isError) {
             return result;
