@@ -206,19 +206,17 @@ function endOfPlainLink(text, start, hostStart) {
     return { end: trimEnd(text, start, Math.min(stop, ...unclosed)), stop };
 }
 /**
- * Encodes a link as a browser does: its host in ASCII, and the rest percent-encoded. One
- * that no browser opens stays as it is, because encoding could make a folder its host:
- * "https://@/example.org" would become "https:///example.org".
+ * Encodes a link as a browser does: its host in ASCII, and the rest percent-encoded. If
+ * that would change the host, the link stays as it is: "https://@/example.org", which no
+ * browser opens, would lead to example.org.
  */
 export function encodeLink(link) {
-    if (!URL.canParse(link)) {
-        return link;
-    }
     const withAsciiHost = link.replace(/^(https?:\/\/)([^/?#:@]*[^\p{ASCII}][^/?#:@]*)/iu, (_, scheme, host) => {
         // What stands there can also be a user name, which needn't be a valid host.
         return scheme + (domainToASCII(host) || host);
     });
-    return normalizeLink(withAsciiHost);
+    const encoded = normalizeLink(withAsciiHost);
+    return URL.parse(encoded)?.host === URL.parse(link)?.host ? encoded : link;
 }
 /**
  * Finds the http(s) links in a message, in order. Each is whole: none is cut off at a

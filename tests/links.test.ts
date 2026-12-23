@@ -375,6 +375,7 @@ describe("readLinks (#78)", () => {
         ["url = https://example.com/x?a=1,status = 500", "https://example.com/x?a=1,status"],
         // Angle brackets show where a link ends (#82).
         ["<https://example.com/a,b>", "https://example.com/a,b"],
+        ["<HTTPS://example.com/a,b>", "https://example.com/a,b"],
         ["<https://example.com/a,b>; rel=next", "https://example.com/a,b"],
         ["<https://example.com/hi!>", "https://example.com/hi!"],
         ["<https://example.com/run[1]>", "https://example.com/run[1]"],

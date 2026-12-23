@@ -94,7 +94,7 @@ describe("detectImageUrl (#27)", () => {
         expect(detectImageUrl(`See ${image}`)).toBe("https://xn--mnchen-3ya.de/Bild_%C3%A4.png");
     });
 
-    // No browser opens these. Encoding them must not make a folder the host (#82).
+    // Encoding a host that can't exist must not make a folder the host (#82).
     it.each([
         "https://ä%.com/evil.example/a.png",
         "https://höst%s.de/evil.example/a.png",
@@ -107,6 +107,14 @@ describe("detectImageUrl (#27)", () => {
     ])("never takes a folder for the host of an image: %s", (image) => {
         for (const text of [`![s](${image})`, `![s][1]\n\n[1]: ${image}`, `See ${image}`, `See <${image}>`]) {
             expect(detectImageUrl(text)).toBeUndefined();
+        }
+    });
+
+    // Longer than any host can be. Browsers still take it for the host.
+    it.each([`${"a".repeat(50)}.`.repeat(5) + "com", ".".repeat(256)])("keeps the host of an image, however long it is", (host) => {
+        const image = `https://${host}/evil.example/a.png`;
+        for (const text of [`![s](${image})`, `![s](<${image}>)`, `![s][1]\n\n[1]: ${image}`, `See ${image}`, `See <${image}>`]) {
+            expect(new URL(detectImageUrl(text) ?? "https://none.example").hostname).not.toBe("evil.example");
         }
     });
 

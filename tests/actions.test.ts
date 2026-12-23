@@ -182,6 +182,12 @@ describe('processActions', () => {
         expect(result.map(({ url }) => url)).toEqual(['https://example.org/x,b.png']);
     });
 
+    it('opens the host that a browser would, also with a space behind it', () => {
+        const [action] = processActions('[x](<https://MÜNCHEN.de >)');
+
+        expect(new URL(action.url).hostname).toBe('xn--mnchen-3ya.de');
+    });
+
     it('makes no button for a link with embedded credentials', () => {
         const text = 'https://alice:SECRET@example.com/a then https://example.com/b';
         expect(processActions(text).map(({ url }) => url)).toEqual(['https://example.com/b']);
