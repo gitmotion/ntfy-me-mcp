@@ -33,9 +33,9 @@ describe("docs stay in step with the code (#61)", () => {
     it.each(["README.md", "docker/README.md", "skills/ntfy-me-setup/SKILL.md"])("%s has only JSON examples that parse", (path) => {
         const text = read(path);
         const examples = [
-            ...[...text.matchAll(/^```json\n(.*?)^```/gms)].map(([, example]) => example),
-            // Examples for people, with unquoted keys, aren't meant to be JSON.
-            ...[...text.matchAll(/<pre><code>(\{\s*".*?)<\/code><\/pre>/gs)].map(([, example]) => example),
+            ...[...text.matchAll(/^```jsonc?\n(.*?)^```/gms)].map(([, example]) => example),
+            // Examples of a call for people, with unquoted keys, aren't meant to be JSON.
+            ...[...text.matchAll(/<pre><code>(\{(?!\s*title:).*?)<\/code><\/pre>/gs)].map(([, example]) => example),
         ];
 
         expect(examples).not.toEqual([]);

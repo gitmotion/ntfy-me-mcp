@@ -159,7 +159,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
   <tbody>
     <tr>
       <td>NPM / NPX</td>
-      <td>Recommended for most MCP clients when you want the lightest setup. Goes inside the client's <code>mcpServers</code>, as in the examples for each client below.</td>
+      <td>Recommended for most MCP clients when you want the lightest setup. Goes inside the client's <code>mcpServers</code>. For a protected topic, also add the <code>NTFY_TOKEN</code> line from your client's example below to <code>env</code>. The same goes for the next two.</td>
       <td>
         <details>
           <summary>Show config</summary>
@@ -255,7 +255,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     <tr>
       <td>Claude Code</td>
       <td>Quickest: run <code>claude mcp add ntfy-me-mcp -e NTFY_TOPIC=your-ntfy-topic -- npx -y ntfy-me-mcp</code> (add <code>--scope user</code> for all projects, or <code>--scope project</code> to write <code>.mcp.json</code>). For a token, add <code>-e 'NTFY_TOKEN=${NTFY_TOKEN:-}'</code> before the <code>--</code>. Keep the single quotes: they store the reference instead of the token.
-        <br/>Or add it by hand to <code>.mcp.json</code> at your project root (shared with your team via version control). <code>${NTFY_TOKEN:-}</code> reads the token from your shell environment and falls back to empty.</td>
+        <br/>Or add it by hand to <code>.mcp.json</code> at your project root, which you share with your team through version control. On a public server, don't commit your topic's name: anyone who knows it can read your notifications. <code>${NTFY_TOKEN:-}</code> reads the token from your shell environment and falls back to empty.</td>
       <td>
         <details>
           <summary>Show config</summary>
@@ -277,7 +277,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     </tr>
     <tr>
       <td>VS Code (GitHub Copilot) and Copilot CLI</td>
-      <td>Add to <code>~/.copilot/mcp-config.json</code>. For one project only, put the same block in <code>.mcp.json</code> at its root, which Claude Code reads too. VS Code's older <code>servers</code> format only works with its Local agent, which <a href="#vs-codes-older-local-agent">will be removed</a>.</td>
+      <td>Add to <code>~/.copilot/mcp-config.json</code>. For one project only, put the same block in <code>.mcp.json</code> at its root, which Claude Code reads too. Copilot sessions reject VS Code's older <code>servers</code> format when it asks for the token, and the Local agent that supports it <a href="#vs-codes-older-local-agent">will be removed</a>.</td>
       <td>
         <details>
           <summary>Show config</summary>
@@ -323,7 +323,7 @@ Choose the example that matches your client. Only `NTFY_TOPIC` is required. For 
     </tr>
     <tr>
       <td>Claude Desktop</td>
-      <td>Add to <code>claude_desktop_config.json</code> (Settings → Developer → Edit Config). It can't refer to an environment variable, so for a protected topic the token goes into this file: add a line <code>"NTFY_TOKEN": "your-access-token"</code>, and don't share it.</td>
+      <td>Add to <code>claude_desktop_config.json</code> (Settings → Developer → Edit Config, in newer versions under Settings → Desktop app). It can't refer to an environment variable, so for a protected topic the token goes into this file: add a line <code>"NTFY_TOKEN": "your-access-token"</code>, and don't share it.</td>
       <td>
         <details>
           <summary>Show config</summary>
@@ -470,7 +470,13 @@ Set the token as an environment variable before you start the client, and only r
 | Codex | `env_vars = ["NTFY_TOKEN"]`, directly below `[mcp_servers.ntfy-me-mcp]` |
 | Claude Desktop | Can't refer to a variable. The token has to be in `claude_desktop_config.json`, so don't share that file |
 
-The client itself has to see the variable. A desktop app may not get one that is only set in a terminal (on macOS, use `launchctl setenv`).
+The client itself has to see the variable. If you start it from a terminal, set the variable there first. These commands ask for the token, so it doesn't end up in your shell's history:
+
+| Where | Command |
+| --- | --- |
+| Linux and macOS terminal (bash, zsh) | `printf 'ntfy token: '; read -rs NTFY_TOKEN; export NTFY_TOKEN` |
+| macOS, for apps you start from the Dock | the line above, then `launchctl setenv NTFY_TOKEN "$NTFY_TOKEN"`. Repeat it after a restart |
+| Windows (PowerShell 7) | `[Environment]::SetEnvironmentVariable('NTFY_TOKEN', (Read-Host 'ntfy token' -MaskInput), 'User')`, then restart the client |
 
 If a client passes a reference on without filling it in, the server gets text such as `${NTFY_TOKEN}` instead of your token. It then exits at startup and says so in the client's MCP server log, because ntfy servers with auth enabled, such as ntfy.sh, would reject every request.
 
@@ -497,7 +503,7 @@ Its `mcp.json` uses `servers` instead of `mcpServers`, and can ask for the token
       "args": ["-y", "ntfy-me-mcp"],
       "env": {
         "NTFY_TOPIC": "your-ntfy-topic",
-        "NTFY_URL": "https://your-ntfy-server.com",
+        "NTFY_URL": "https://ntfy.sh",
         "NTFY_TOKEN": "${input:ntfy_token}"
       }
     }
