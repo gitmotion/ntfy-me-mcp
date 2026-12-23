@@ -31,8 +31,22 @@ describe("docs stay in step with the code (#61)", () => {
     });
 
     describe("smithery.yaml", () => {
-        const [, code] = /commandFunction:\n.*?\|-\n(.*?)\n {2}\w/s.exec(read("smithery.yaml")) ?? [];
-        const toCommand = new Function(`return ${code.trim()}`)() as (config: object) => { env: Record<string, string> };
+        const commandFunction = () => {
+            const [, code] = /commandFunction:\n.*?\|-?\n(.*?)\n {2}\w/s.exec(read("smithery.yaml")) ?? [];
+            if (!code) throw new Error("commandFunction not found in smithery.yaml");
+            return code.trim();
+        };
+        const toCommand = (config: object) =>
+            (new Function(`return ${commandFunction()}`)() as (config: object) => { env: Record<string, string> })(config);
+
+        it("has a form field for everything the command uses, and leaves images on", () => {
+            const [, form = ""] = /^ {4}properties:\n(.*?)^ {2}\w/ms.exec(read("smithery.yaml")) ?? [];
+            const fields = [...form.matchAll(/^ {6}(\w+):$/gm)].map(([, name]) => name);
+            const used = [...commandFunction().matchAll(/config\.(\w+)/g)].map(([, name]) => name);
+
+            expect(fields.sort()).toEqual([...new Set(used)].sort());
+            expect(form).toMatch(/^ {6}autoAttach:\n {8}type: boolean\n {8}default: true$/m);
+        });
 
         it("can set every env var the server reads", () => {
             const { env } = toCommand({
