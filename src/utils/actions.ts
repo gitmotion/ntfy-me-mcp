@@ -14,9 +14,8 @@ function getsButton(url: string): boolean {
     return false;
   }
 
-  // As written, because a URL parser reads "http://123" as 0.0.0.123.
-  const host = /^https?:\/\/([^/?#:]+)/i.exec(url)?.[1].replace(/\.$/, '') ?? '';
-  return host.includes('.') && !/\.localhost$/i.test(host);
+  // The dot as written, because a URL parser reads "http://123" as 0.0.0.123.
+  return /^https?:\/\/[^/?#:]*\.[^/?#:.]/i.test(url) && !/\.localhost\.?$/.test(new URL(url).hostname);
 }
 
 /** The site's name for the label: "github" or "münchen.de". */

@@ -128,6 +128,7 @@ describe('processActions', () => {
         'http://localhost.:3000/x',
         'http://app.localhost:3000/x',
         'http://app.LOCALHOST./x',
+        'http://app.localhost%2e/x',
         'http://nas/x',
         'http://123/x',
         'http://[::1]/x',
@@ -135,6 +136,8 @@ describe('processActions', () => {
         'https://',
         'http://a b',
         'https://*.example.com/x',
+        'https://xn--ä.example.com/x',
+        'https://ä.xn--a.example.com/example.org/x',
         'https://{host}.example.com/x',
     ])('makes no button for %s', (link) => {
         expect(processActions(link)).toEqual([]);

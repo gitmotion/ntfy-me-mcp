@@ -124,6 +124,11 @@ const SURROUNDINGS: [name: string, before: string, after: string][] = [
     ["a pipe", "curl ", "|jq ."],
     ["a quoted argument", "curl '", "' -H 'x: y'"],
     ["a subshell", "$(curl ", ")"],
+    ["a Turkish ending", "", "'da hata var"],
+    ["a contraction", "", "'ll be down"],
+    ["one star and a glued note", "*", "*(flaky)"],
+    ["one star and a colon", "*", "*:failed"],
+    ["BBCode", "[url]", "[/url]"],
     ["a citation", "As ", "[1] says"],
     ["two citations", "As ", "[1][2]."],
     ["AsciiDoc", "", "[the run]"],
@@ -171,6 +176,8 @@ describe("readLinks (#78)", () => {
         ["as a link's text and target", "[https://a.io/1](https://a.io/2)", ["https://a.io/1", "https://a.io/2"]],
         ["with an arrow between", "https://a.io/1→https://a.io/2", ["https://a.io/1", "https://a.io/2"]],
         ["one in brackets after the other", "https://a.io/1(https://a.io/2)", ["https://a.io/1", "https://a.io/2"]],
+        ["with a Japanese word between", "https://a.io/1とhttps://a.io/2.png", ["https://a.io/1", "https://a.io/2.png"]],
+        ["with a middle dot between", "https://a.io/1・https://a.io/2", ["https://a.io/1", "https://a.io/2"]],
         ["with the scheme doubled", "https://https://a.io/1", ["https://a.io/1"]],
     ])("separates links %s", (_name, text, links) => {
         expect(linksIn(text)).toEqual(links);
@@ -238,6 +245,24 @@ describe("readLinks (#78)", () => {
         "https://example.com/A♭",
         "https://example.com/wiki/It’s_a_trap",
         "https://example.com/a,b.png",
+        "https://example.com/a,b,c.png",
+        "https://example.com/a;b.png",
+        "https://example.com/it's.png",
+        "https://example.com/before–after.png",
+        "https://example.com/スクリーンショット.png",
+        "https://example.com/サーバー/status",
+        "https://example.com/レポート2026年Q4.png",
+        "https://example.com/2026,Q4/chart.png",
+        "https://example.com/7,114884,30245,title.html",
+        "https://example.com/gridpoints/TOP/31,80/forecast",
+        "https://example.com/cdn-cgi/image/width=800,quality=75/photo",
+        "https://example.com/place/St,+London",
+        "https://example.com/place/St,%20London",
+        "https://example.com/x#a,b",
+        "https://example.com/wiki/O'Brien",
+        "https://example.com/wiki/2024–2025",
+        "https://example.com/wiki/君を忘れない",
+        "http://[::ffff:1.2.3.4]/x",
         "https://example.com/maps/@-33.8,-151.2,4z",
         "https://example.com/a東京?b",
         "https://example.com/a東京#b",
@@ -264,10 +289,20 @@ describe("readLinks (#78)", () => {
         ["a direction mark", "\u200Fx"],
         ["an invisible space", "\u200Bx"],
         ["a byte order mark", "\uFEFFx"],
+        ["a word joiner", "\u2060x"],
+        ["a soft hyphen", "\u00ADx"],
+        ["an Arabic letter mark", "\u061Cx"],
+        ["a wave dash", "〜x"],
+        ["a horizontal bar", "―x"],
+        ["a middle dot before a space", "· next"],
+        ["a Japanese particle", "をご覧ください"],
         ["a control character", "\u0007x"],
         ["another link in brackets", "(https://a.io/2)"],
         ["a date in the next cell", ",2026/12/22"],
         ["a file in a longer row", ",build.log,3"],
+        ["a report in a longer row", ",report.pdf,3"],
+        ["a link in the next cell", ",https://a.io/b.png"],
+        ["not available in the next cell", ",N/A"],
         ["a version in the next cell", ",v1.2"],
     ])("ends a link at %s", (_name, after) => {
         expect(linksIn(`https://example.com/run${after}`)[0]).toBe("https://example.com/run");
@@ -276,6 +311,11 @@ describe("readLinks (#78)", () => {
 
     it.each([
         ["https://example.com/run[logs]", "https://example.com/run"],
+        ["https://example.com/Rust_(lang)[flaky]", "https://example.com/Rust_(lang)"],
+        ["https://example.com/docs/をご覧ください", "https://example.com/docs/"],
+        ["**https://example.com/run**failed", "https://example.com/run"],
+        ["url: https://example.com/x?a=1,status: 500", "https://example.com/x?a=1"],
+        ["_See https://example.com/title,1.html_", "https://example.com/title,1.html"],
         ["https://example.com/v1.5,failed", "https://example.com/v1.5"],
         ["__See https://example.com/x_ now", "https://example.com/x_"],
         ["https://example.com/?a=1,", "https://example.com/?a=1"],
@@ -303,6 +343,8 @@ describe("readLinks (#78)", () => {
         ["1東", "/x"],
         ["(", ")"],
         ["東", ".a"],
+        ["[1]", "x"],
+        ["[/a]", "x"],
     ])("stays fast on 160 KB of %j", (part, last) => {
         const text = `http://a.co/${part.repeat(Math.ceil(160_000 / part.length))}${last}`;
         const start = performance.now();
@@ -317,7 +359,7 @@ describe("readLinks (#78)", () => {
     it("stays fast on a host as long as the message", () => {
         const text = `https://${Array.from({ length: 20_000 }, (_, index) => String.fromCodePoint(0x4e00 + index)).join("")}.com`;
         const start = performance.now();
-        expect([...readLinks(text)]).toHaveLength(1);
+        expect([...readLinks(text)]).toEqual([]); // No host is that long.
         expect(performance.now() - start).toBeLessThan(2_000);
     });
 });
