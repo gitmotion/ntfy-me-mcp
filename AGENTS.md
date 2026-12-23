@@ -13,7 +13,7 @@ Guidance for AI coding agents (Codex, Claude Code, GitHub Copilot, Cursor, …) 
 | `ntfy_me` | Publish a notification (title, message, priority, tags, markdown, view actions, click link, attachment, icon, email) | `POST {url}/{topic}` with headers |
 | `ntfy_me_fetch` | Poll cached messages, with optional filters | `GET {url}/{topic}/json?poll=1&since=…` with `X-*` filter headers |
 
-Configuration comes from env vars (`NTFY_TOPIC` required; `NTFY_URL` defaults to `https://ntfy.sh`; `NTFY_TOKEN` is optional; `NTFY_TOPICS_ALLOWLIST` is optional; `NTFY_EMAIL` is optional (`yes` needs `NTFY_TOKEN`); `NTFY_EMAIL_DEFAULT` defaults to off and needs `NTFY_EMAIL`; `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` default to off). They come from one place: the server's environment or, when it has no `NTFY_*` setting, a local `.env` loaded with `dotenv`. When only an ignored `.env` names a server other than ntfy.sh, startup stops.
+Configuration comes from env vars (`NTFY_TOPIC` required; `NTFY_URL` defaults to `https://ntfy.sh`; `NTFY_TOKEN` is optional; `NTFY_TOPICS_ALLOWLIST` is optional; `NTFY_EMAIL` is optional (`yes` needs `NTFY_TOKEN`); `NTFY_EMAIL_DEFAULT` defaults to off and needs `NTFY_EMAIL`; `NTFY_AUTO_ATTACH` defaults to on; `NTFY_ALLOW_TOPIC_OVERRIDE` and `NTFY_ALLOW_URL_OVERRIDE` default to off). They come from one place: the server's environment or, when it has no `NTFY_*` setting, a local `.env` loaded with `dotenv`. When only an ignored `.env` names a server other than ntfy.sh, startup stops.
 
 ## Commands
 
@@ -54,7 +54,7 @@ src/
     toolHandlers.ts        createToolHandlers(): owns ntfy_me and ntfy_me_fetch behavior
     messages.ts            fetchMessages(): poll request, NDJSON parsing, schema-validated messages
     validation.ts          security-sensitive checks: URL scheme, topic rules, view-action links, same-origin check, error sanitization
-    env.ts                 parseBooleanEnv() for opt-in env flags, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
+    env.ts                 parseBooleanEnv() for on/off env vars, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
     links.ts               readLinks(): every http(s) link in a message, whole and in order. The only place that decides where a link ends (#78)
     actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
     attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
@@ -121,7 +121,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
   - `tests/install.test.ts`: the README's install buttons, the Claude Code plugin and the Claude Desktop manifest agree with the server; no link contains a token
-  - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit
+  - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md`, `.env.example` and the `Dockerfile`, and can be set through `smithery.yaml`; `docker/README.md` fits Docker Hub's limit
   - `tests/workflows.test.ts`: every action is pinned to a commit with its version, and the image gets the release's version
   - `tests/e2e/*.e2e.test.ts`: end to end over MCP stdio against Docker ntfy, asserted through ntfy's own API (helpers in `tests/e2e/helpers.ts`, containers in `tests/e2e/docker.ts`)
   - `tests/stdout.test.ts`: spawns the built server; stdout stays JSON-RPC-only, an unresolved `${input:…}` or other `${…}` `NTFY_TOKEN` exits without touching stdin or stdout, an invalid `NTFY_TOPIC` / `NTFY_URL` exits before `NTFY_URL` is logged, `./.env` is loaded (as UTF-8) only when the environment has no setting, and no `DOTENV_*` variable can override the client's env or change which file is read

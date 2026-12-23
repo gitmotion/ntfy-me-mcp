@@ -39,3 +39,4 @@ CMD ["node", "build/index.js"]
 # - NTFY_ALLOW_URL_OVERRIDE: "true" to let the agent choose a per-call server url (default: locked to NTFY_URL)
 # - NTFY_EMAIL: address notifications can also be emailed to, or "yes" for the ntfy account's verified address
 # - NTFY_EMAIL_DEFAULT: "true" to email every notification unless a call passes email: false
+# - NTFY_AUTO_ATTACH: "false" to stop attaching the first image linked in a message (default: on)

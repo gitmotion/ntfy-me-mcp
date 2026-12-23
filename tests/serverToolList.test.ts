@@ -307,6 +307,57 @@ describe("server tool list: email (#25)", () => {
     });
 });
 
+describe("server tool list: automatic images (#74)", () => {
+    const attachDescription = async (env: Record<string, string>) => {
+        const { responses, stderr } = await exchange(env, [{ method: "tools/list" }]);
+        const tools = responses.get(2)?.result?.tools as Array<{ name: string; inputSchema: { properties: Record<string, { description?: string }> } }>;
+        return { description: tools.find(({ name }) => name === "ntfy_me")?.inputSchema.properties.attach.description, stderr };
+    };
+
+    it.each<Record<string, string>>([{}, { NTFY_AUTO_ATTACH: "" }, { NTFY_AUTO_ATTACH: "true" }])(
+        "says that the first image is attached with %j",
+        async (env) => {
+            const { description, stderr } = await attachDescription(env);
+
+            expect(description).toContain("If omitted, the first image in the message is attached.");
+            expect(stderr).not.toContain("NTFY_AUTO_ATTACH");
+        }
+    );
+
+    it.each(["false", "off"])("says that nothing is attached on its own with NTFY_AUTO_ATTACH=%s", async (value) => {
+        const { description, stderr } = await attachDescription({ NTFY_AUTO_ATTACH: value });
+
+        expect(description).toContain("If omitted, nothing is attached.");
+        expect(description).not.toContain("first image");
+        expect(stderr).toContain("Images in a message aren't attached automatically: NTFY_AUTO_ATTACH isn't true, 1 or yes.");
+    });
+});
+
+describe("the running server and automatic images (#74)", () => {
+    it.each([
+        [{}, "https://example.com/chart.png"],
+        [{ NTFY_AUTO_ATTACH: "false" }, undefined],
+    ])("with %j sends X-Attach: %s", async (env, expected) => {
+        const received: Array<string | string[] | undefined> = [];
+        const ntfy = createServer((request, response) => {
+            received.push(request.headers["x-attach"]);
+            response.end('{"id":"xE73Iyuabi","event":"message"}');
+        });
+        await new Promise<void>((resolve) => ntfy.listen(0, "127.0.0.1", resolve));
+        try {
+            const url = `http://127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
+            const message = "See https://example.com/chart.png";
+            await exchange({ NTFY_URL: url, ...env }, [
+                { method: "tools/call", params: { name: "ntfy_me", arguments: { title: "T", message } } },
+            ]);
+        } finally {
+            ntfy.close();
+        }
+
+        expect(received).toEqual([expected]);
+    });
+});
+
 describe("server tool list: attach, filename and icon (#27)", () => {
     it("offers them on ntfy_me as plain optional strings and not on ntfy_me_fetch", async () => {
         const tools = await listTools({});

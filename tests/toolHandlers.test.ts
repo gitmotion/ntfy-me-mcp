@@ -551,6 +551,27 @@ describe("createToolHandlers", () => {
             }
         );
 
+        describe("with NTFY_AUTO_ATTACH=false (#74)", () => {
+            const send = async (args: { message: string; attach?: string }) => {
+                mockFetch.mockResolvedValueOnce(createResponse());
+                await buildHandlers({ autoAttach: false }).handleNotifyTool({ title: "T", priority: "default", ...args });
+                return mockFetch.mock.calls[0][1]?.headers as Record<string, string>;
+            };
+
+            it("doesn't attach an image from the message, and gives its link a button like any other", async () => {
+                const headers = await send({ message: "See https://example.com/auto.png" });
+
+                expect(headers).not.toHaveProperty("X-Attach");
+                expect(headers["X-Actions"]).toContain("https://example.com/auto.png");
+            });
+
+            it("still attaches what the agent asks for", async () => {
+                const headers = await send({ message: "See https://example.com/auto.png", attach: "https://example.com/explicit.jpg" });
+
+                expect(headers["X-Attach"]).toBe("https://example.com/explicit.jpg");
+            });
+        });
+
         it("sends no X-Attach when no image is present and attach is omitted", async () => {
             mockFetch.mockResolvedValueOnce(createResponse());
 

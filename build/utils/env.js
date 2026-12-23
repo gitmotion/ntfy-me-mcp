@@ -1,15 +1,16 @@
 import { validateNtfyTopic } from "./validation.js";
 const TRUE_VALUES = new Set(["true", "1", "yes"]);
 /**
- * Parses an opt-in boolean environment variable.
+ * Parses a boolean environment variable.
  * Only "true", "1" and "yes" (case-insensitive, surrounding whitespace ignored)
- * enable the flag; anything else, including unset, leaves it disabled.
+ * mean true. Any other text means false, a typo included.
  *
  * @param value The raw environment variable value
- * @returns True when the flag is explicitly enabled
+ * @param defaultValue What an unset or blank variable means
  */
-export function parseBooleanEnv(value) {
-    return TRUE_VALUES.has(value?.trim().toLowerCase() ?? "");
+export function parseBooleanEnv(value, defaultValue = false) {
+    const text = value?.trim().toLowerCase();
+    return text ? TRUE_VALUES.has(text) : defaultValue;
 }
 /**
  * Parses NTFY_TOPICS_ALLOWLIST: a comma-separated list of topics the agent may

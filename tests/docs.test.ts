@@ -23,10 +23,52 @@ describe("docs stay in step with the code (#61)", () => {
         ["README.md", /^\| `(NTFY_[A-Z_]+)` \|/gm],
         ["docker/README.md", /^\| `(NTFY_[A-Z_]+)` \|/gm],
         [".env.example", /^(NTFY_[A-Z_]+)=/gm],
+        ["Dockerfile", /^# - (NTFY_[A-Z_]+):/gm],
     ])("%s has an entry for exactly the env vars the server reads", (path, entry) => {
         const documented = [...read(path).matchAll(entry)].map(([, name]) => name);
 
         expect(documented.sort()).toEqual([...envVars].sort());
+    });
+
+    describe("smithery.yaml", () => {
+        const commandFunction = () => {
+            const [, code] = /commandFunction:\n.*?\|-?\n(.*?)\n {2}\w/s.exec(read("smithery.yaml")) ?? [];
+            if (!code) throw new Error("commandFunction not found in smithery.yaml");
+            return code.trim();
+        };
+        const toCommand = (config: object) =>
+            (new Function(`return ${commandFunction()}`)() as (config: object) => { env: Record<string, string> })(config);
+
+        it("has a form field for everything the command uses, and leaves images on", () => {
+            const [, form = ""] = /^ {4}properties:\n(.*?)^ {2}\w/ms.exec(read("smithery.yaml")) ?? [];
+            const fields = [...form.matchAll(/^ {6}(\w+):$/gm)].map(([, name]) => name);
+            const used = [...commandFunction().matchAll(/config\.(\w+)/g)].map(([, name]) => name);
+
+            expect(fields.sort()).toEqual([...new Set(used)].sort());
+            expect(form).toMatch(/^ {6}autoAttach:\n {8}type: boolean\n {8}default: true$/m);
+        });
+
+        it("can set every env var the server reads", () => {
+            const { env } = toCommand({
+                topic: "t",
+                url: "https://ntfy.example.com",
+                token: "x",
+                topicsAllowlist: "a",
+                allowTopicOverride: true,
+                allowUrlOverride: true,
+                email: "yes",
+                emailDefault: true,
+                autoAttach: false,
+            });
+
+            expect(Object.keys(env).sort()).toEqual([...envVars].sort());
+            expect(env).toMatchObject({ NTFY_EMAIL_DEFAULT: "true", NTFY_AUTO_ATTACH: "false" });
+        });
+
+        it("leaves out what the form leaves out, so the server's defaults apply", () => {
+            expect(toCommand({ topic: "t" }).env).toEqual({ NTFY_TOPIC: "t" });
+            expect(toCommand({ topic: "t", emailDefault: false, autoAttach: true }).env).toEqual({ NTFY_TOPIC: "t" });
+        });
     });
 
     // Someone copies these into a config file, and most clients reject comments there.

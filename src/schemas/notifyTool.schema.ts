@@ -6,6 +6,16 @@ import { createOptionalUrlOrBlankSchema, createOptionalUrlSchema } from "./optio
 import { NTFY_MAX_ACTIONS, validateAttachUrl, validateIconUrl } from "../utils/validation.js";
 import { viewActionSchema } from "./viewAction.schema.js";
 
+const createAttachSchema = (autoAttach: boolean) =>
+    createOptionalUrlOrBlankSchema(
+        validateAttachUrl,
+        "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. " +
+            (autoAttach
+                ? 'If omitted, the first image in the message is attached. Set to "" to attach nothing. '
+                : "If omitted, nothing is attached. ") +
+            "With an attachment, the message can be at most 4096 bytes"
+    );
+
 export const notifyToolInputSchema = z.object({
     title: z.string().describe("Notification title/status"),
     message: z.string().describe("Notification message/body"),
@@ -42,10 +52,7 @@ export const notifyToolInputSchema = z.object({
     click: createOptionalClickUrlSchema(
         "Optional link opened when the notification is tapped (http://, https://, mailto:, geo: or ntfy://)"
     ),
-    attach: createOptionalUrlOrBlankSchema(
-        validateAttachUrl,
-        "Optional link (http:// or https://) to an image or file to attach; the user's device downloads it, so it must be reachable from there. If omitted, the first image in the message is attached. Set to \"\" to attach nothing. With an attachment, the message can be at most 4096 bytes"
-    ),
+    attach: createAttachSchema(true),
     filename: z
         .string()
         .optional()
@@ -74,11 +81,12 @@ export type NotifyToolInput = Omit<ParsedNotifyToolInput, OptionalNotifyKey> &
     Partial<Pick<ParsedNotifyToolInput, OptionalNotifyKey>>;
 
 /**
- * Builds the ntfy_me input schema for the server's destination policy.
+ * Builds the ntfy_me input schema for the server's settings.
  * Unless overrides are allowed, `topic` and/or `url` are left out entirely so
  * the agent can't see or send them: requests go to NTFY_TOPIC on NTFY_URL.
  * With `allowedTopics` (NTFY_TOPIC + NTFY_TOPICS_ALLOWLIST), `topic` is an
- * enum of exactly those topics instead.
+ * enum of exactly those topics instead. `autoAttach` (NTFY_AUTO_ATTACH) decides
+ * what the agent reads about leaving out `attach`.
  *
  * Note: the static return type is the most restricted shape (neither key);
  * which keys exist at runtime depends on the flags. Handlers take the input
@@ -88,15 +96,19 @@ export function createNotifyToolInputSchema({
     allowTopicOverride,
     allowUrlOverride,
     allowedTopics = [],
+    autoAttach = true,
 }: {
     allowTopicOverride: boolean;
     allowUrlOverride: boolean;
     allowedTopics?: string[];
+    autoAttach?: boolean;
 }) {
-    const schema = notifyToolInputSchema.omit({
-        ...(allowTopicOverride ? {} : { topic: true as const }),
-        ...(allowUrlOverride ? {} : { url: true as const }),
-    });
+    const schema = notifyToolInputSchema
+        .extend({ attach: createAttachSchema(autoAttach) })
+        .omit({
+            ...(allowTopicOverride ? {} : { topic: true as const }),
+            ...(allowUrlOverride ? {} : { url: true as const }),
+        });
 
     if (allowedTopics.length === 0) {
         return schema;
