@@ -95,6 +95,61 @@ describe('processActions', () => {
         );
     });
 
+    it('opens the whole link, whatever is in it (#78)', () => {
+        const maps = 'https://www.google.com/maps/@48.8566,2.3522,15z';
+        const result = processActions(`Meet at ${maps}, then https://fr.wikipedia.org/wiki/Élysée.`);
+        expect(result.map(({ url }) => url)).toEqual([maps, 'https://fr.wikipedia.org/wiki/%C3%89lys%C3%A9e']);
+    });
+
+    it('names a site the way people write it (#78)', () => {
+        const [action] = processActions('https://www.münchen.de/rathaus');
+        expect(action).toMatchObject({ label: 'Open münchen.de', url: 'https://www.xn--mnchen-3ya.de/rathaus' });
+    });
+
+    it('gives a repeated link one button, and leaves room for the next ones (#78)', () => {
+        const text = 'https://a.io https://a.io [https://b.io](https://b.io) https://c.io https://d.io';
+        expect(processActions(text).map(({ url }) => url)).toEqual(['https://a.io', 'https://b.io', 'https://c.io']);
+    });
+
+    // The label must not name a site that the link doesn't lead to.
+    it.each([
+        ['https://www.straße.example/x', 'Open straße.example'],
+        ['https://łódź.pl', 'Open łódź.pl'],
+        ['https://xn--mnchen-3ya.de', 'Open münchen.de'],
+        ['https://xn--pple-43d.com/login', 'Open xn--pple-43d'], // "аpple" with a Cyrillic "а"
+        ['https://gıthub.com/login', 'Open xn--gthub-n4a'], // "gıthub" without its dot
+        ['https://例え.jp', 'Open xn--r8jz45g.jp'],
+    ])('labels %s with %s (#78)', (link, label) => {
+        expect(processActions(link).map((action) => action.label)).toEqual([label]);
+    });
+
+    it.each([
+        'http://localhost:3000/x',
+        'http://localhost.:3000/x',
+        'http://app.localhost:3000/x',
+        'http://app.LOCALHOST./x',
+        'http://app.localhost%2e/x',
+        'http://nas/x',
+        'http://123/x',
+        'http://[::1]/x',
+        'http://[::ffff:127.0.0.1]/x',
+        'https://',
+        'http://a b',
+        'https://*.example.com/x',
+        'https://xn--ä.example.com/x',
+        'https://ä.xn--a.example.com/example.org/x',
+        'https://{host}.example.com/x',
+    ])('makes no button for %s', (link) => {
+        expect(processActions(link)).toEqual([]);
+    });
+
+    it.each(['http://192.168.1.20:3000/x', 'http://nas.local/x', 'http://example.com./x', 'https://notlocalhost.example/x'])(
+        'makes a button for %s',
+        (link) => {
+            expect(processActions(link).map(({ url }) => url)).toEqual([link]);
+        }
+    );
+
     it('handles http (non-https) URLs', () => {
         const result = processActions('http://legacy-site.org/old');
         expect(result).toHaveLength(1);
@@ -122,15 +177,23 @@ describe('processActions', () => {
         expect(processActions(text).map((action) => action.url)).toEqual([url]);
     });
 
-    it('keeps a cut-off link to another address than the attached image', () => {
+    it('keeps a link that only looks like the attached image', () => {
         const result = processActions('https://example.org/x,b.png', 'https://example.com/x,b.png');
-        expect(result.map(({ url }) => url)).toEqual(['https://example.org/x']);
+        expect(result.map(({ url }) => url)).toEqual(['https://example.org/x,b.png']);
     });
 
     it('makes no button for a link with embedded credentials', () => {
         const text = 'https://alice:SECRET@example.com/a then https://example.com/b';
         expect(processActions(text).map(({ url }) => url)).toEqual(['https://example.com/b']);
     });
+
+    // Read whole, so that no button opens the part before the "@".
+    it.each(['https://github.com@example.org/x', 'https://a.b%40c.com:pw@example.org/x', 'https://a.b:SECRET@example.org'])(
+        'makes no button for a part of %s',
+        (text) => {
+            expect(processActions(text)).toEqual([]);
+        }
+    );
 
     it('does not count links that get no button toward the three', () => {
         const refused = 'https://a:b@example.com/1 https://a:b@example.com/2 https://a:b@example.com/3';

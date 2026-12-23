@@ -1,9 +1,9 @@
 import MarkdownIt from "markdown-it";
+import { readLinks } from "./links.js";
 import { validateAttachUrl } from "./validation.js";
 const IMAGE_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
-// linkify also reports bare URLs as links; only ones that spell out http(s)://.
-const parser = new MarkdownIt({ linkify: true });
-parser.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+// Knows what is an image and what is code; links in the text come from readLinks.
+const parser = new MarkdownIt();
 // A name without a dot, *.localhost and this machine's own addresses: seen from a
 // phone, never the machine the agent meant. Matched without trailing dots; the URL
 // parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
@@ -18,46 +18,38 @@ function toAttachableUrl(url) {
         return undefined;
     }
 }
+/** How often each link stands in the texts, in the order they come. */
+function countLinks(texts) {
+    const counts = new Map();
+    for (const link of texts.flatMap((text) => [...readLinks(text)])) {
+        counts.set(link, (counts.get(link) ?? 0) + 1);
+    }
+    return counts;
+}
 /**
  * Finds the image in a message to attach to the notification (#27): the first
- * markdown image, else the first link or bare URL whose path ends in .png,
- * .jpg, .jpeg, .gif or .webp. Skips anything inside code, URLs that `attach`
- * wouldn't accept, and SVGs, which ntfy apps can't show (mostly status badges).
+ * markdown image, else the first link whose path ends in .png, .jpg, .jpeg, .gif or
+ * .webp. Skips anything inside code, URLs that `attach` wouldn't accept, and SVGs,
+ * which ntfy apps can't show (mostly status badges).
  *
  * @param text The message body to scan
  * @returns The image URL, or undefined if there is none
  */
 export function detectImageUrl(text) {
-    let linkedImage;
-    for (const token of parser.parse(text, {}).flatMap(({ children }) => children ?? [])) {
-        if (token.type === "image") {
-            const image = toAttachableUrl(token.attrGet("src"));
-            if (image && !/\.svg$/i.test(image.pathname)) {
-                return image.href;
-            }
-        }
-        else if (token.type === "link_open" && !linkedImage) {
-            const link = toAttachableUrl(token.attrGet("href"));
-            if (link && IMAGE_PATH_PATTERN.test(link.pathname)) {
-                linkedImage = link.href;
-            }
+    const tokens = parser.parse(text, {}).flatMap((token) => [token, ...(token.children ?? [])]);
+    for (const image of tokens.filter(({ type }) => type === "image")) {
+        const url = toAttachableUrl(image.attrGet("src"));
+        if (url && !/\.svg$/i.test(url.pathname)) {
+            return url.href;
         }
     }
-    return linkedImage;
-}
-/**
- * Whether a link as written in a message is the attached one. `attachedUrl` is a
- * normalized URL; the markdown parser also encodes a few characters that the URL
- * parser keeps, such as brackets, so both forms count.
- */
-export function isSameLink(link, attachedUrl) {
-    return [link, parser.normalizeLink(link)].some((url) => URL.parse(url)?.href === attachedUrl);
-}
-/**
- * Whether the text goes on with the rest of a link, however the two are escaped:
- * markdown (`\_`, `&amp;`) in the message, percent-encoding in the normalized URL.
- */
-export function continuesWith(text, restOfLink) {
-    const { unescapeAll, lib } = parser.utils;
-    return restOfLink !== "" && lib.mdurl.decode(unescapeAll(text), "").startsWith(lib.mdurl.decode(restOfLink, ""));
+    const code = tokens.filter(({ type }) => ["code_inline", "code_block", "fence"].includes(type));
+    const linksInCode = countLinks(code.map(({ content }) => content));
+    for (const [link, count] of countLinks([text])) {
+        const url = count > (linksInCode.get(link) ?? 0) ? toAttachableUrl(link) : undefined;
+        if (url && IMAGE_PATH_PATTERN.test(url.pathname)) {
+            return url.href;
+        }
+    }
+    return undefined;
 }

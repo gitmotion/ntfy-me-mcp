@@ -55,8 +55,9 @@ src/
     messages.ts            fetchMessages(): poll request, NDJSON parsing, schema-validated messages
     validation.ts          security-sensitive checks: URL scheme, topic rules, view-action links, same-origin check, error sanitization
     env.ts                 parseBooleanEnv() for opt-in env flags, parseTopicAllowlist() for NTFY_TOPICS_ALLOWLIST
-    actions.ts             auto-detect URLs in a message → up to 3 ntfy "view" actions (not the attached image)
-    attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it tokens, so nothing inside code)
+    links.ts               readLinks(): every http(s) link in a message, whole and in order. The only place that decides where a link ends (#78)
+    actions.ts             the first 3 links in a message → ntfy "view" actions (not the attached image)
+    attachments.ts         detectImageUrl(): the image in a message to attach (markdown-it finds images and code, readLinks the rest)
     markdown.ts            markdown detection (regex fast path, markdown-it fallback)
     headers.ts             encodeHeaderValue(): RFC 2047-encodes non-ASCII header values (ntfy decodes them)
     logger.ts              Logger singleton (every level writes to stderr) + describeError() for log lines
@@ -111,7 +112,7 @@ The compiled `build/` directory is checked in. When you change anything under `s
   - `tests/headers.test.ts`: RFC 2047 header encoding; `tests/toolHandlers.headers.test.ts`: encoded headers and error diagnostics in the handlers; `tests/networkErrors.test.ts`: connection-error sanitization
   - `tests/validation.test.ts`: URL/topic rules and error sanitization
   - `tests/*Schema.test.ts`: schema behavior
-  - `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities
+  - `tests/links.test.ts`, `tests/actions.test.ts`, `tests/attachments.test.ts`, `tests/markdown.test.ts`: the detection utilities. `links.test.ts` reads everyday links in everyday surroundings: add a row there for a link that is read wrong
   - `tests/serverToolList.test.ts`: spawns the built server; env → tool-schema wiring (overrides, allowlist)
   - `tests/skills.test.ts`: each `skills/*/SKILL.md` follows the Agent Skills spec, and every tool call it shows parses with the real schemas
   - `tests/docs.test.ts`: every env var `src/` reads is documented in `README.md`, `docker/README.md` and `.env.example`; `docker/README.md` fits Docker Hub's limit

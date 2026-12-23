@@ -44,6 +44,22 @@ describe("ntfy_me against a real ntfy server", () => {
         });
     });
 
+    it("gives whole links to the buttons, with commas and accents (#78)", async () => {
+        const topic = uniqueTopic("e2e_buttons");
+        session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });
+
+        await callTool(session, "ntfy_me", {
+            title: "Links",
+            message: "**Map:** https://www.google.com/maps/@48.8566,2.3522,15z, see [Élysée](https://fr.wikipedia.org/wiki/Élysée).",
+        });
+
+        const [message] = await pollTopic(ntfyUrl, topic);
+        expect(message.actions?.map(({ label, url }) => [label, url])).toEqual([
+            ["Open google", "https://www.google.com/maps/@48.8566,2.3522,15z"],
+            ["Open fr.wikipedia", "https://fr.wikipedia.org/wiki/%C3%89lys%C3%A9e"],
+        ]);
+    });
+
     it("attaches an image and icon, and filename never swallows the message (#27)", async () => {
         const topic = uniqueTopic("e2e_attach");
         session = await connect({ NTFY_URL: ntfyUrl, NTFY_TOPIC: topic });

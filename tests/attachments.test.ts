@@ -110,6 +110,33 @@ describe("detectImageUrl (#27)", () => {
         expect(detectImageUrl(text)).toBe("https://example.com/a.png");
     });
 
+    it.each([
+        ["https://example.com/1.html,https://example.com/2.png", "https://example.com/2.png"],
+        ['{"img":"https://example.com/a.png","ok":true}', "https://example.com/a.png"],
+        ["见 https://example.com/a.png。", "https://example.com/a.png"],
+        ["https://example.com/_static/__shot__.png", "https://example.com/_static/__shot__.png"],
+        ["**Chart: https://example.com/a.png**", "https://example.com/a.png"],
+        ["See https://example.com/a,b.png, then rerun", "https://example.com/a,b.png"],
+        ["Loading https://example.com/a,b.png...", "https://example.com/a,b.png"],
+        ["See https://example.com/image/width=800,quality=75/a.png.", "https://example.com/image/width=800,quality=75/a.png"],
+        ["Chart: https://example.com/2026,Q4/chart.png", "https://example.com/2026,Q4/chart.png"],
+        ["https://example.com/a;b.png", "https://example.com/a;b.png"],
+        ["https://example.com/スクショー.png", "https://example.com/%E3%82%B9%E3%82%AF%E3%82%B7%E3%83%A7%E3%83%BC.png"],
+    ])("finds the whole image link in %s (#78)", (text, url) => {
+        expect(detectImageUrl(text)).toBe(url);
+    });
+
+    it.each([
+        ["Ran `curl https://example.com/a.png`. Result: https://example.com/a.png", "https://example.com/a.png"],
+        ["https://example.com/a.png from `curl https://example.com/a.png`", "https://example.com/a.png"],
+        ["[`https://example.com/a.png`](https://example.com/a.png)", "https://example.com/a.png"],
+        ["https://example.com/1.png https://example.com/2.png `https://example.com/1.png`", "https://example.com/1.png"],
+        ["`https://example.com/1.png` https://example.com/2.png", "https://example.com/2.png"],
+        ["`https://example.com/1.png` `https://example.com/1.png`", undefined],
+    ])("attaches an image that also stands outside code: %s (#78)", (text, url) => {
+        expect(detectImageUrl(text)).toBe(url);
+    });
+
     it("supports reference-style markdown images", () => {
         expect(detectImageUrl("![chart][1]\n\n[1]: https://example.com/chart.png")).toBe(
             "https://example.com/chart.png"
@@ -141,6 +168,7 @@ describe("detectImageUrl (#27)", () => {
         "![cat](http://[::ffff:0.0.0.0]/cat.png)",
         "![CI](https://example.com/actions/badge.SVG?branch=main)",
         "https://alice@example.com/cat.png",
+        "https://xn--ä.com/example.org/cat.png",
         "https://example.com/logo.svg",
         "![CI](https://example.com/actions/badge.svg)",
         "example.com/cat.png",

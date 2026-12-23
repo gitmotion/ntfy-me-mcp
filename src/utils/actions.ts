@@ -1,124 +1,58 @@
+import { domainToUnicode } from "node:url";
 import { type ViewAction } from "../schemas/viewAction.schema.js";
-import { continuesWith, isSameLink } from "./attachments.js";
-import { validateActionUrl } from "./validation.js";
-
-// URL regex pattern to find URLs in text
-const URL_PATTERN = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)/gi;
+import { isSameLink, readLinks } from "./links.js";
+import { NTFY_MAX_ACTIONS, validateActionUrl } from "./validation.js";
 
 /**
- * Removes what the pattern picks up after a URL: sentence punctuation, and a
- * closing parenthesis that has no opening one inside the URL (markdown links).
- * @param url The matched text
- * @returns The URL itself
+ * Whether a link in a message gets a button: the rules for one the agent asks for
+ * (#29), and a host with a dot, because "localhost" is another machine on a phone.
  */
-function cleanUrl(url: string): string {
-  let end = url.length;
-  let unopened = url.split(')').length - url.split('(').length;
-
-  for (; end > 0; end--) {
-    const last = url[end - 1];
-    if (last === ')' && unopened > 0) {
-      unopened--;
-    } else if (!'.:?'.includes(last)) {
-      break;
-    }
-  }
-
-  return url.slice(0, end);
-}
-
-/**
- * Reads a URL from where the pattern found it to where it really ends: a space, a
- * quote, or a ")" that closes something opened before it. The pattern itself stops
- * early at characters such as "," or "é". A loop, because a regex that trims the
- * end is quadratic on a long run of punctuation.
- */
-function readWholeUrl(text: string, start: number): string {
-  let end = start;
-  for (let depth = 0; end < text.length && !/[\s<>"`]/.test(text[end]); end++) {
-    if (text[end] === '(') {
-      depth++;
-    } else if (text[end] === ')' && depth-- === 0) {
-      break;
-    }
-  }
-  while (end > start && ")].,:;!?'*".includes(text[end - 1])) {
-    end--;
-  }
-
-  return text.slice(start, end);
-}
-
-/**
- * Whether a match is the attached image, so it needs no button (#27): the same link,
- * or its first part, where the pattern stopped at a character it doesn't know and the
- * message goes on with the rest of the link. A button to that part would be broken.
- */
-function isAttachedImage(text: string, match: RegExpExecArray, attachedUrl: string): boolean {
-  const start = match.index;
-  if ([cleanUrl(match[0]), readWholeUrl(text, start)].some((link) => isSameLink(link, attachedUrl))) {
-    return true;
-  }
-
-  // "&amp" and "&#38" are what the pattern keeps of an escaped "&" in markdown.
-  const written = match[0].replace(/&(?:amp|#38)$/, '');
-  const firstPart = URL.parse(written)?.href;
-  return (
-    firstPart !== undefined &&
-    attachedUrl.startsWith(firstPart) &&
-    continuesWith(text.slice(start + written.length), attachedUrl.slice(firstPart.length))
-  );
-}
-
-/** An automatic button follows the same rules as one the agent asks for (#29). */
-function isAllowedLink(url: string): boolean {
+function getsButton(url: string): boolean {
   try {
     validateActionUrl(url);
-    return true;
   } catch {
     return false;
   }
+
+  // The dot as written, because a URL parser reads "http://123" as 0.0.0.123.
+  return /^https?:\/\/[^/?#:]*\.[^/?#:.]/i.test(url) && !/\.localhost\.?$/.test(new URL(url).hostname);
+}
+
+/** The site's name for the label: "github" or "münchen.de". */
+function describeSite(url: string): string {
+  const { hostname } = new URL(url);
+  const name = domainToUnicode(hostname);
+  // Letters of another alphabet stay encoded: "аpple.com" with a Cyrillic "а" must not pass for Apple.
+  const isLatin = /^[\p{ASCII}ßæøœłđþð]*$/u.test(name.normalize('NFD').replace(/\p{M}/gu, ''));
+
+  return (isLatin ? name : hostname)
+    .replace(/^www\./, '')
+    .replace(/\.(com|org|net|io|dev)$/, '');
 }
 
 /**
  * Extract URLs from text and create view actions
- * 
+ *
  * @param text The text to process for URLs
  * @param attachedUrl The image already attached to the notification, which needs no button (#27)
- * @returns Array of view actions
+ * @returns Array of view actions, one for each of the first links
  */
 export function processActions(text: string, attachedUrl?: string): ViewAction[] {
-  // Using matchAll to get all matches with their positions
-  const urlMatches = Array.from(text.matchAll(new RegExp(URL_PATTERN)));
-  const actions: ViewAction[] = [];
+  const urls = new Set<string>();
 
-  if (urlMatches.length === 0) {
-    return actions;
-  }
-
-  // Process URLs for actions (first 3)
-  const actionUrls = urlMatches
-    .filter(match => !attachedUrl || !isAttachedImage(text, match, attachedUrl))
-    .map(match => cleanUrl(match[0]))
-    .filter(isAllowedLink)
-    .slice(0, 3);
-
-  for (const url of actionUrls) {
-    let label: string;
-    try {
-      const urlObj = new URL(url);
-      label = urlObj.hostname.replace(/^www\./, '').replace(/\.(com|org|net|io|dev)$/, '');
-    } catch {
-      label = 'link';
+  for (const url of readLinks(text)) {
+    if (getsButton(url) && !(attachedUrl && isSameLink(url, attachedUrl))) {
+      urls.add(url);
     }
-
-    actions.push({
-      action: "view",
-      label: `Open ${label}`,
-      url,
-      clear: true
-    });
+    if (urls.size === NTFY_MAX_ACTIONS) {
+      break;
+    }
   }
 
-  return actions;
+  return [...urls].map((url) => ({
+    action: 'view',
+    label: `Open ${describeSite(url)}`,
+    url,
+    clear: true,
+  }));
 }
