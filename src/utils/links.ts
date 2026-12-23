@@ -249,7 +249,7 @@ export function hasPlainHost(link: string): boolean {
  */
 export function encodeLink(link: string): string {
     const opened = URL.parse(link);
-    if (!opened || (isIPv4(opened.hostname) && !link.includes(opened.hostname))) {
+    if (!opened || (isIPv4(opened.hostname) && !writtenHost(link)?.startsWith(opened.hostname))) {
         return link;
     }
 

@@ -220,7 +220,7 @@ export function hasPlainHost(link) {
  */
 export function encodeLink(link) {
     const opened = URL.parse(link);
-    if (!opened || (isIPv4(opened.hostname) && !link.includes(opened.hostname))) {
+    if (!opened || (isIPv4(opened.hostname) && !writtenHost(link)?.startsWith(opened.hostname))) {
         return link;
     }
     // The encoder keeps capitals such as "Ü" in a host, and leaves out one of more than 255 characters.
