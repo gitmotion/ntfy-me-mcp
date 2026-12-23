@@ -404,7 +404,9 @@ export function sanitizeErrorMessage(
             error.message.startsWith("Failed to send ntfy notification: not confirmed.") ||
             error.message.startsWith("Failed to fetch ntfy messages. Status code:") ||
             error.message.startsWith("Failed to fetch ntfy messages: not an answer from ntfy.") ||
-            error.message.startsWith("Failed to fetch ntfy messages: the connection broke")
+            error.message.startsWith("Failed to fetch ntfy messages: the connection broke") ||
+            error.message.startsWith("Failed to fetch ntfy messages: no complete answer within") ||
+            error.message.startsWith("Failed to fetch ntfy messages: the answer is larger than")
         ) {
             return error.message;
         }

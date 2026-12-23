@@ -12,7 +12,7 @@ vi.mock("../src/utils/messages.js", () => ({
 }));
 
 function createResponse({ ok = true, status = 200 }: { ok?: boolean; status?: number } = {}): Response {
-    return { ok, status, text: () => Promise.resolve('{"id":"xE73Iyuabi","event":"message"}') } as Response;
+    return { ok, status, body: new Response('{"id":"xE73Iyuabi","event":"message"}').body } as Response;
 }
 
 function buildHandlers(overrides: Partial<Parameters<typeof createToolHandlers>[0]> = {}) {
