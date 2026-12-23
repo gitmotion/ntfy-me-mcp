@@ -1,4 +1,4 @@
-import { domainToASCII } from "node:url";
+import { isIPv4 } from "node:net";
 import MarkdownIt from "markdown-it";
 // Only for its rules on escapes and percent-encoding; attachments.ts parses with it.
 const { utils, normalizeLink } = new MarkdownIt();
@@ -205,18 +205,27 @@ function endOfPlainLink(text, start, hostStart) {
     const unclosed = Object.values(opened).flatMap(([first]) => first ?? []);
     return { end: trimEnd(text, start, Math.min(stop, ...unclosed)), stop };
 }
+/** The host and port as a link writes them, which another program may read differently from a browser. */
+function writtenHost(link) {
+    return /^https?:\/\/([^/?#]*)/i.exec(link)?.[1].toLowerCase();
+}
+/** Whether every program opens the host that a browser opens, because the link writes it that way. */
+export function hasPlainHost(link) {
+    return writtenHost(link) === URL.parse(link)?.host;
+}
 /**
- * Encodes a link as a browser does: its host in ASCII, and the rest percent-encoded. If
- * that would change the host, it is what the browser makes of the link, or the link itself
- * if no browser opens it: "https://@/example.org" must not lead to example.org.
+ * Encodes a link and writes its host the way a browser reads it, so that every program
+ * opens the same one (#82). Two kinds stay as they are and never get a button: a link that
+ * no browser opens, and a number that stands for an address, such as "http://123".
  */
 export function encodeLink(link) {
-    const withAsciiHost = link.replace(/^(https?:\/\/)([^/?#:@]*[^\p{ASCII}][^/?#:@]*)/iu, (_, scheme, host) => {
-        // What stands there can also be a user name, which needn't be a valid host.
-        return scheme + (domainToASCII(host) || host);
-    });
-    const encoded = normalizeLink(withAsciiHost);
-    return URL.parse(encoded)?.host === URL.parse(link)?.host ? encoded : (URL.parse(link)?.href ?? link);
+    const opened = URL.parse(link);
+    if (!opened || (isIPv4(opened.hostname) && !link.includes(opened.hostname))) {
+        return link;
+    }
+    // The encoder keeps capitals such as "Ü" in a host, and leaves out one of more than 255 characters.
+    const encoded = [link, opened.href].map(normalizeLink).find((url) => writtenHost(url) === opened.host);
+    return encoded ?? opened.href;
 }
 /**
  * Finds the http(s) links in a message, in order. Each is whole: none is cut off at a
