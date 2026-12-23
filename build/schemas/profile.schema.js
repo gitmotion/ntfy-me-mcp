@@ -24,6 +24,8 @@ export function describeProfiles({ profiles }, details = () => "") {
  * There is no `url`, and a topic is only offered when a profile has a list of them.
  *
  * A profile's only topic is never named: on a public server, whoever knows it can read it.
+ *
+ * Note: the static type always has `topic`. The input type is the same without it.
  */
 export function createProfileParameters(setup, use) {
     const names = setup.profiles.map(({ name }) => name);
@@ -38,9 +40,11 @@ export function createProfileParameters(setup, use) {
         profile: z
             .preprocess((value) => (typeof value === "string" && !value.trim() ? undefined : value), z.enum(names, { error: `Unknown profile. Use one of: ${names.join(", ")}.` }).optional())
             .describe(`${purpose}. ${list}`),
-        ...(topics.length > 0 && {
-            topic: createAllowedTopicSchema(topics, "One of the topics listed for the profile you use. If you leave this out, the profile's own topic is used", `Unknown topic. There is: ${topics.join(", ")}, only for profiles whose description lists topics.`),
-        }),
+        ...(topics.length > 0
+            ? {
+                topic: createAllowedTopicSchema(topics, "One of the topics listed for the profile you use. If you leave this out, the profile's own topic is used", `Unknown topic. There is: ${topics.join(", ")}, only for profiles whose description lists topics.`),
+            }
+            : {}),
         accessToken: z
             .string()
             .optional()

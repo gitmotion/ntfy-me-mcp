@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 // Spawns the compiled server (CI runs `npm run build` before `npm test`).
 const testsDir = dirname(fileURLToPath(import.meta.url));
@@ -309,6 +309,49 @@ describe("dotenv can't interfere with the MCP channel or the client's config", (
         expect(stderr).toContain("Not using NTFY_TOPIC from ./.env");
         expect(stderr).toContain("already sets NTFY_URL");
         expect(stderr).toContain("Set it where your other settings are");
+    });
+
+    describe("with profiles (#43)", () => {
+        const profile = "NTFY_PROFILE_WORK_URL=http://127.0.0.1:9\nNTFY_PROFILE_WORK_TOPIC=builds\nNTFY_DEFAULT_PROFILE=work\n";
+        const passed = { NTFY_TOPIC: "probe_topic", NTFY_URL: "http://127.0.0.1:9" };
+
+        let dir: string;
+
+        beforeEach(() => {
+            dir = workDir = mkdtempSync(join(tmpdir(), "ntfy-me-profiles-"));
+        });
+
+        it("reads them from ./.env when all settings are there", async () => {
+            writeFileSync(join(dir, ".env"), profile);
+
+            expect((await startAndStop(dir, { NTFY_TOPIC: "" })).stderr).toContain("Profile work (default): http://127.0.0.1:9");
+        });
+
+        it.each([profile, "NTFY_PROFILE_WORK_URL=\n", "NTFY_PROFLIE_WORK_URL=x\n"])("stops when only an unused ./.env has them: %j", async (envFile) => {
+            writeFileSync(join(dir, ".env"), envFile);
+            // Before everything else: the topic is invalid too.
+            const { exitCode, stderr } = await runUntilExit(dir, { ...passed, NTFY_TOPIC: "not valid" }, INITIALIZE_REQUEST);
+
+            expect(exitCode).toBe(1);
+            expect(stderr.trim().split("\n")).toEqual([expect.stringMatching(/LOG-ERROR\]: Profiles are only set in \.\/\.env \(NTFY_PRO.*NTFY_TOPIC, NTFY_URL/)]);
+        });
+
+        it("only warns about an unused ./.env when the environment has profiles itself", async () => {
+            writeFileSync(join(dir, ".env"), `${profile}NTFY_URL=https://ntfy.other.example\n`);
+            const { stderr } = await startAndStop(dir, { NTFY_PROFILE_HOME_URL: "http://127.0.0.1:9", NTFY_PROFILE_HOME_TOPIC: "t", NTFY_DEFAULT_PROFILE: "home" });
+
+            expect(stderr).toMatch(/LOG-WARNING\]: Not using NTFY_PROFILE_WORK_URL, .* from \.\/\.env/);
+            expect(stderr).toContain("Profile home (default)");
+            expect(stderr).not.toContain("Profile work");
+        });
+
+        it("doesn't fall back to ./.env when the environment's profile is blank", async () => {
+            writeFileSync(join(dir, ".env"), "NTFY_TOPIC=file_topic\nNTFY_URL=http://127.0.0.1:9\n");
+            const { exitCode, stderr } = await runUntilExit(dir, { NTFY_PROFILE_WORK_URL: "" }, INITIALIZE_REQUEST);
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain("No profile has any settings. All settings of work are blank.");
+        });
     });
 
     it("says nothing about a project's own .env", async () => {
