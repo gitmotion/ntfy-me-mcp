@@ -86,6 +86,38 @@ describe("detectImageUrl (#27)", () => {
         });
     });
 
+    // Lower case, as every browser does: "xn--mnchen-psa.de" for "MÜNCHEN.de" doesn't exist (#82).
+    it("finds the host of an image written in capitals", () => {
+        const image = "https://MÜNCHEN.de/Bild_ä.png";
+
+        expect(detectImageUrl(`![s](${image})`)).toBe("https://xn--mnchen-3ya.de/Bild_%C3%A4.png");
+        expect(detectImageUrl(`See ${image}`)).toBe("https://xn--mnchen-3ya.de/Bild_%C3%A4.png");
+    });
+
+    // Encoding a host that can't exist must not make a folder the host (#82).
+    it.each([
+        "https://ä%.com/evil.example/a.png",
+        "https://höst%s.de/evil.example/a.png",
+        "https://mün%20chen.de/evil.example/a.png",
+        "https://xn--ä.com/evil.example/a.png",
+        "https://אa.com/evil.example/a.png",
+        "https://@/evil.example/a.png",
+        "https://@//evil.example/a.png",
+        "https://:@/@evil.example/a.png",
+    ])("never takes a folder for the host of an image: %s", (image) => {
+        for (const text of [`![s](${image})`, `![s][1]\n\n[1]: ${image}`, `See ${image}`, `See <${image}>`]) {
+            expect(detectImageUrl(text)).toBeUndefined();
+        }
+    });
+
+    // Longer than any host can be. Browsers still take it for the host.
+    it.each([`${"a".repeat(50)}.`.repeat(5) + "com", ".".repeat(256)])("keeps the host of an image, however long it is", (host) => {
+        const image = `https://${host}/evil.example/a.png`;
+        for (const text of [`![s](${image})`, `![s](<${image}>)`, `![s][1]\n\n[1]: ${image}`, `See ${image}`, `See <${image}>`]) {
+            expect(new URL(detectImageUrl(text) ?? "https://none.example").hostname).not.toBe("evil.example");
+        }
+    });
+
     it("keeps parentheses inside a markdown image link", () => {
         expect(detectImageUrl("![logo](https://example.com/Logo_(2026).png)")).toBe(
             "https://example.com/Logo_(2026).png"
