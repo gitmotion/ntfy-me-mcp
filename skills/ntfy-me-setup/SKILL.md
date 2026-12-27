@@ -7,6 +7,8 @@ description: Install and configure the ntfy-me-mcp server in Claude Code, VS Cod
 
 It needs Node.js 24 or newer (check with `node --version`), or [Docker](https://hub.docker.com/r/gitmotion/ntfy-me-mcp).
 
+The client examples below use stdio. For a standalone Streamable HTTP server, set `MCP_TRANSPORT=streamable-http` and a separate random `MCP_AUTH_TOKEN` of at least 32 bearer-token characters in the process environment. The default endpoint is `http://127.0.0.1:3000/mcp` (`MCP_HOST`, `MCP_PORT`). Configure bearer authentication through the client’s secret store. Never paste the key into chat.
+
 ## 1. Choose the server and topic
 
 Ask the user whether they have their own ntfy server. If not, use the public one, `https://ntfy.sh`.
