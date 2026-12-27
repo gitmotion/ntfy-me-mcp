@@ -19,6 +19,7 @@ import { createProfileHandlers } from "./utils/profileHandlers.js";
 import { isProfileSetting, parseProfiles, readDestination, type Destination, type Profiles } from "./utils/profiles.js";
 import { createToolHandlers } from "./utils/toolHandlers.js";
 
+import { httpSettings, serveHttp } from "./http.js";
 import { Logger } from "./utils/logger.js";
 const logger = Logger.getInstance();
 
@@ -27,6 +28,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const packagePath = join(__dirname, "..", "package.json");
 const packageJson = JSON.parse(fs.readFileSync(packagePath, "utf8"));
+
+// A project .env must never enable a network listener or supply its secret.
+const http = orExit(() => httpSettings(process.env));
 
 // Settings come from one place, never two: the server's environment (the client's config or
 // a shell) or, when it has none, ./.env.
@@ -119,7 +123,7 @@ function checkUnusedSettings() {
 }
 
 /** The tools with the one destination that today's settings describe. */
-function registerDestination(server: McpServer, destination: Destination) {
+function prepareDestination(destination: Destination) {
   const { url: NTFY_URL, token: NTFY_TOKEN, allowedTopics, email, emailByDefault, autoAttach } = destination;
 
   if (NTFY_TOKEN) {
@@ -184,18 +188,20 @@ function registerDestination(server: McpServer, destination: Destination) {
     ...destinationPolicy,
   });
 
-  server.registerTool("ntfy_me", {
-    ...NOTIFY_TOOL,
-    inputSchema: createNotifyToolInputSchema({ ...destinationPolicy, autoAttach }),
-  }, handleNotifyTool);
-  server.registerTool("ntfy_me_fetch", {
-    ...FETCH_TOOL,
-    inputSchema: createFetchToolInputSchema(destinationPolicy),
-  }, handleFetchTool);
+  return (server: McpServer) => {
+    server.registerTool("ntfy_me", {
+      ...NOTIFY_TOOL,
+      inputSchema: createNotifyToolInputSchema({ ...destinationPolicy, autoAttach }),
+    }, handleNotifyTool);
+    server.registerTool("ntfy_me_fetch", {
+      ...FETCH_TOOL,
+      inputSchema: createFetchToolInputSchema(destinationPolicy),
+    }, handleFetchTool);
+  };
 }
 
 /** The tools when the agent chooses between profiles (#43). */
-function registerProfiles(server: McpServer, setup: Profiles) {
+function prepareProfiles(setup: Profiles) {
   setup.warnings.forEach((warning) => logger.warn(warning));
   setup.profiles.forEach(({ name, url, token, email, allowedTopics, autoAttach }, index) => {
     logger.info(
@@ -205,38 +211,48 @@ function registerProfiles(server: McpServer, setup: Profiles) {
   });
 
   const { handleNotifyTool, handleFetchTool } = createProfileHandlers(setup);
-  server.registerTool("ntfy_me", {
-    ...NOTIFY_TOOL,
-    inputSchema: createNotifyProfilesInputSchema(setup),
-  }, handleNotifyTool);
-  server.registerTool("ntfy_me_fetch", {
-    ...FETCH_TOOL,
-    inputSchema: createFetchProfilesInputSchema(setup),
-  }, handleFetchTool);
+  return (server: McpServer) => {
+    server.registerTool("ntfy_me", {
+      ...NOTIFY_TOOL,
+      inputSchema: createNotifyProfilesInputSchema(setup),
+    }, handleNotifyTool);
+    server.registerTool("ntfy_me_fetch", {
+      ...FETCH_TOOL,
+      inputSchema: createFetchProfilesInputSchema(setup),
+    }, handleFetchTool);
+  };
 }
 
 async function initializeServer() {
   checkUnusedSettings();
   const profiles = orExit(() => parseProfiles(process.env));
 
-  const server = new McpServer(
-    {
-      name: "ntfy-me-mcp",
-      version: packageJson.version,
-    },
-    {
-      // Clients that load tools only when needed show the model nothing else at the start.
-      instructions: profiles
-        ? `${INSTRUCTIONS} Messages can go to different places, called profiles: choose one with the profile parameter. ${describeProfiles(profiles)}`
-        : INSTRUCTIONS,
-    }
-  );
-  if (profiles) {
-    registerProfiles(server, profiles);
-  } else {
-    registerDestination(server, orExit(() => readDestination(process.env, "NTFY_", DEFAULT_NTFY_URL)));
+  const register = profiles
+    ? prepareProfiles(profiles)
+    : prepareDestination(orExit(() => readDestination(process.env, "NTFY_", DEFAULT_NTFY_URL)));
+
+  function createServer() {
+    const server = new McpServer(
+      {
+        name: "ntfy-me-mcp",
+        version: packageJson.version,
+      },
+      {
+        // Clients that load tools only when needed show the model nothing else at the start.
+        instructions: profiles
+          ? `${INSTRUCTIONS} Messages can go to different places, called profiles: choose one with the profile parameter. ${describeProfiles(profiles)}`
+          : INSTRUCTIONS,
+      }
+    );
+    register(server);
+    return server;
   }
 
+  if (http) {
+    serveHttp(http, createServer);
+    return;
+  }
+  const server = createServer();
   // Start the server with stdio transport
   const transport = new StdioServerTransport();
   server

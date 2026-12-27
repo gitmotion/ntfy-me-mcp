@@ -16,10 +16,10 @@ const envVars = [...new Set([...DESTINATION_SETTINGS.map((name) => `NTFY_${name}
 describe("docs stay in step with the code (#61)", () => {
     it("finds the env vars the server reads", () => {
         expect(envVars).toEqual(expect.arrayContaining(["NTFY_TOPIC", "NTFY_URL", "NTFY_TOKEN"]));
-        // A read in another form, such as destructuring, would go unnoticed. Of the five other uses,
+        // A read in another form, such as destructuring, would go unnoticed. Of the six other uses,
         // three decide whether the settings come from the environment or from ./.env, and two
-        // hand them to readDestination and parseProfiles.
-        expect(source.match(/process\.env\b(?!\.NTFY_)/g)).toHaveLength(5);
+        // hand them to readDestination and parseProfiles. One reads HTTP settings before dotenv.
+        expect(source.match(/process\.env\b(?!\.NTFY_)/g)).toHaveLength(6);
     });
 
     it.each([

@@ -6,7 +6,7 @@ Guidance for AI coding agents (Codex, Claude Code, GitHub Copilot, Cursor, …) 
 
 ## What this is
 
-`ntfy-me-mcp` is a **stdio** [Model Context Protocol](https://modelcontextprotocol.io/) server, published to npm and Docker Hub/GHCR. It exposes two tools that let an AI agent talk to an [ntfy](https://ntfy.sh) server, either the public one or a self-hosted one:
+`ntfy-me-mcp` is a **stdio** (default) or **Streamable HTTP** [Model Context Protocol](https://modelcontextprotocol.io/) server, published to npm and Docker Hub/GHCR. It exposes two tools that let an AI agent talk to an [ntfy](https://ntfy.sh) server, either the public one or a self-hosted one:
 
 | Tool | What it does | ntfy API used |
 |---|---|---|
@@ -41,6 +41,7 @@ Before you finish, run `npm run build`, `npm run typecheck` and `npm test`, and 
 ```
 src/
   index.ts                 startup: env loading, exit when a setting can't work, tool registration, stdio transport
+  http.ts                  opt-in stateless POST /mcp, bearer authentication, one server per request
   schemas/                 Zod schemas, one per domain object or tool input
     notifyTool.schema.ts     ntfy_me input
     fetchTool.schema.ts      ntfy_me_fetch input

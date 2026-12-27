@@ -28,6 +28,7 @@ COPY --from=build --chown=mcp_user:mcp_user /app/build ./build
 
 USER mcp_user
 
+# MCP_TRANSPORT=streamable-http requires MCP_AUTH_TOKEN. Set MCP_HOST=0.0.0.0 in containers (MCP_PORT defaults to 3000).
 CMD ["node", "build/index.js"]
 
 # The following environment variables can be passed when running the container:

@@ -452,6 +452,28 @@ npm start
 
 ## Configuration
 
+### Streamable HTTP
+
+The default is `MCP_TRANSPORT=stdio`. For a trusted server-to-server client, set
+`MCP_TRANSPORT=streamable-http` and supply a random `MCP_AUTH_TOKEN` (at least 32
+bearer-token characters, e.g. the output of `openssl rand -hex 32`). Set these
+in the process environment. A project?s `.env` cannot enable the listener.
+`MCP_HOST` defaults to `127.0.0.1` (IP addresses only) and `MCP_PORT` to `3000`.
+
+With `NTFY_TOPIC` and `MCP_AUTH_TOKEN` exported, run the image built from this checkout:
+
+```sh
+docker build -t ntfy-me-local .
+docker run --rm --init -p 127.0.0.1:3000:3000 -e MCP_HOST=0.0.0.0 \
+  -e MCP_TRANSPORT=streamable-http -e MCP_AUTH_TOKEN -e NTFY_TOPIC ntfy-me-local
+```
+
+Connect to `http://127.0.0.1:3000/mcp` with `Authorization: Bearer <MCP_AUTH_TOKEN>`.
+Each POST is stateless. The server returns JSON and rejects requests with an Origin
+header. GET and DELETE return 405 after authentication. Keep the listener private
+and terminate TLS at a reverse proxy for remote access. Everyone with the key can
+publish and read using all configured profiles. Use a separate `NTFY_TOKEN` for ntfy.
+
 ### Environment Variables
 
 Set these in your MCP client's config. If you run the server yourself, you can use a `.env` file instead: `cp .env.example .env` (see [`.env.example`](.env.example)).
